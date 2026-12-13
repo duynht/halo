@@ -5,7 +5,8 @@ recipe trains on. Evaluation batches come from the 2025 and 2026 AIME and Februa
 publishes them. Only problems with an integer answer are kept, so grading is exact. A training problem whose text
 matches an evaluation problem after normalisation is dropped, and so is a repeated training problem.
 
-    python build_data.py                        data/swarm_train.jsonl and data/swarm_eval.jsonl
+    python build_data.py      data/swarm_train.jsonl, data/swarm_eval.jsonl, and data/swarm/ with both as its
+                              train and test splits, the folder the training config reads
     python build_data.py --batch-size 4 --train-batches 2000
 """
 
@@ -15,7 +16,7 @@ import random
 import re
 from pathlib import Path
 
-from datasets import load_dataset
+from datasets import Dataset, DatasetDict, load_dataset
 
 TRAIN_SET = ("open-r1/DAPO-Math-17k-Processed", "en", "prompt", "solution")
 EVAL_SETS = ("MathArena/aime_2025", "MathArena/aime_2026", "MathArena/hmmt_feb_2025", "MathArena/hmmt_feb_2026")
@@ -76,13 +77,18 @@ def main() -> None:
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    for split, rows in (
-        ("train", batches(training, args.batch_size, args.train_batches, rng)),
-        ("eval", batches(evaluation, args.batch_size, None, rng)),
-    ):
+    splits = {
+        "train": batches(training, args.batch_size, args.train_batches, rng),
+        "eval": batches(evaluation, args.batch_size, None, rng),
+    }
+    for split, rows in splits.items():
         with open(out / f"swarm_{split}.jsonl", "w") as f:
             f.writelines(json.dumps(row) + "\n" for row in rows)
         print(f"{split}: {len(rows)} batches of {args.batch_size}")  # noqa: T201 (the script's output)
+    # Halo's environment trainer evaluates on a dataset's test split.
+    DatasetDict({"train": Dataset.from_list(splits["train"]), "test": Dataset.from_list(splits["eval"])}).save_to_disk(
+        str(out / "swarm")
+    )
     print(  # noqa: T201
         f"{len(training)} training problems, {len(evaluation)} evaluation problems, {dropped} training problems "
         "dropped for matching an evaluation problem"

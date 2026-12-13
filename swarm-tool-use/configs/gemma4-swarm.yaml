@@ -71,8 +71,7 @@ environment_kwargs:
       max_tokens: 16384
       cost: 7
 
-dataset:
-- /workspace/swarm-tool-use/data/swarm_train.jsonl   # scripts/build_data.sh
+dataset: /workspace/swarm-tool-use/data/swarm   # scripts/build_data.sh: train, and test for the eval rounds
 context_fields: [problems]
 max_prompt_length: null
 
@@ -88,6 +87,10 @@ episode_timeout: 2700                # a whole episode, the subagents' calls inc
 rollout_temperature: 1.0
 rollout_top_p: 1.0
 rollout_max_tokens: 8192             # one orchestrator turn, its thinking included
+# The engine closes a turn's thinking at 4,096 tokens and leaves 2,048 for its tool calls. Without a cap the untrained
+# model, served on OpenRouter, thought for whole turns and never called a tool in 1 of 2 test batches.
+rollout_max_thinking_tokens: 4096
+rollout_max_answer_tokens: 2048
 rollout_max_episode_tokens: 32768
 rollout_reasoning_end_token: "<channel|>"   # Gemma 4's end of thinking, which vLLM's thinking budget forces
 
@@ -123,6 +126,14 @@ gradient_checkpointing_kwargs:
   use_reentrant: true             # a MoE runs reentrant checkpointing
 fp32_grad_reduce: true
 bf16: true
+
+# --- Eval: the 22 test batches in one round, at step 0 (the untrained orchestrator) and every 10 steps ---
+eval_strategy: steps
+eval_steps: 10
+eval_on_start: true
+num_generations_eval: 1
+eval_rollout_batch_size: 22
+dataloader_drop_last: false
 
 # --- Output ---
 output_dir: /outputs/gemma4-swarm

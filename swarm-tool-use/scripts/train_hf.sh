@@ -13,7 +13,7 @@
 #
 # What it does:
 # 1. Refuses to run with uncommitted changes in swarm-tool-use/, so a run always uses a commit.
-# 2. Packs that commit (git archive) and the datasets the config names into the private bucket
+# 2. Packs that commit (git archive) and the dataset folder data/swarm into the private bucket
 #    <user>/swarm-tool-use-runs under code/<commit>/. The trainer mounts it over /workspace.
 # 3. Starts the policy server job, then the trainer job. Checkpoints go to runs/<run>/ in the same bucket, and Halo
 #    copies everything the trainer prints to runs/<run>/log/run.log. <run> ends with the start time, so a rerun of
@@ -48,14 +48,12 @@ started=$(date +%m%d-%H%M%S)
 run="${RESUME:-$(basename "$config" .yaml)-seed$seed-$commit-$started}"
 group="swarm-tool-use-$started"
 
-# The commit, plus the datasets the config names, which git ignores.
+# The commit, plus the dataset folder, which git ignores.
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 git -C "$REPO_DIR" archive "$commit" | tar -x -C "$stage"
-for f in $(grep -o 'data/[A-Za-z0-9_.-]*\.jsonl' "$config"); do
-    [[ -f "$f" ]] || { echo "missing $f: run scripts/build_data.sh first"; exit 1; }
-    mkdir -p "$stage/swarm-tool-use/data" && cp "$f" "$stage/swarm-tool-use/data/"
-done
+[[ -d data/swarm ]] || { echo "missing data/swarm: run scripts/build_data.sh first"; exit 1; }
+mkdir -p "$stage/swarm-tool-use/data" && cp -r data/swarm "$stage/swarm-tool-use/data/"
 
 nccl="NCCL_IB_DISABLE=1"
 policy_server "$config"
