@@ -36,6 +36,11 @@ environment_kwargs:
   # then a resume from checkpoint-30 under configs/gemma4-swarm-stage2.yaml, which sets both to 0.
   parallel_weight: 0.1       # times the share of solve calls made beside another in the same turn
   finish_weight: 0.1         # times the share of solve calls that returned a final answer
+  # run_python in a Modal Sandbox (Halo's modal backend), 4 runs an episode, for checking answers by computation.
+  # The runs cost nothing from the budget. The trainer needs MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
+  python_runs: 4
+  sandbox_backend: modal
+  sandbox_options: {app_name: swarm-tool-use-sandbox}
   # Each pool's cost is what one call cost on the evaluation batches (scripts/baseline.sh single, 2026-12-13):
   # tokens per call times the provider's price per output token, in units of $0.001, rounded. Accuracy per call on
   # those batches: DeepSeek 0.909, gpt-oss 0.784, Gemma 4 0.568, Lightning 0.432. Qwen3.8-27B on Nebius cost

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trains on Hugging Face Jobs: two one-GPU jobs in one network group, the vLLM policy server and the trainer, the layout
-# Halo documents for online GRPO (human-docs/huggingface-jobs.md). The subagents run at their providers, so the
-# trainer job gets the pools' keys as secrets, read from .env.
+# Halo documents for online GRPO (human-docs/huggingface-jobs.md). The subagents run at their providers and run_python
+# in Modal Sandboxes, so the trainer job gets the pools' keys from .env and this machine's Modal tokens as secrets.
 #
 #   scripts/train_hf.sh                                   configs/gemma4-swarm.yaml, seed 0
 #   MAX_STEPS=2 scripts/train_hf.sh                       two training steps, to time one step
@@ -66,7 +66,7 @@ torchrun --nproc_per_node=1 train.py $config --output_dir=/outputs/$run --seed=$
 ${MAX_STEPS:+--max_steps=$MAX_STEPS} ${RESUME:+--resume_from_checkpoint=True}"
 
 secrets=()
-for key in "${POOL_KEYS[@]}"; do secrets+=(--secrets "$key"); done
+for key in "${POOL_KEYS[@]}" MODAL_TOKEN_ID MODAL_TOKEN_SECRET; do secrets+=(--secrets "$key"); done
 server=(hf jobs run --flavor "$gpu" --timeout "${hours}h" --network-group "$group" --network-alias policy
     "${server_env[@]}" -e "$nccl" -v "$bucket/code/$commit:/workspace:ro" -v "$bucket/runs:/outputs"
     "$server_image" -- bash -lc "$server_cmd")
@@ -86,6 +86,13 @@ set -a
 # shellcheck disable=SC1091
 source "$REPO_DIR/.env"
 set +a
+# run_python runs in a Modal Sandbox: the active profile of this machine's Modal login.
+eval "$(python3 -c '
+import tomllib, pathlib
+profiles = tomllib.loads((pathlib.Path.home() / ".modal.toml").read_text())
+name, conf = next(((n, c) for n, c in profiles.items() if c.get("active")), next(iter(profiles.items())))
+print(f"export MODAL_TOKEN_ID={conf[\"token_id\"]} MODAL_TOKEN_SECRET={conf[\"token_secret\"]}")
+')"
 hf buckets info "${bucket#hf://buckets/}" >/dev/null 2>&1 || hf buckets create swarm-tool-use-runs --private
 hf buckets sync "$stage" "$bucket/code/$commit"
 

@@ -15,6 +15,8 @@ if [[ "$endpoint" == openrouter ]]; then
 else
     url="$endpoint" model="$1" key='$SERVE_KEY' extra=(-e "SERVE_KEY=${SERVE_KEY:-EMPTY}"); shift
 fi
-halo_run "${extra[@]}" -- python evaluate.py --env_type swarm_math --training_config configs/gemma4-swarm.yaml \
+# run_python runs in a Modal Sandbox, with this machine's Modal login.
+halo_run "${extra[@]}" -v "$HOME/.modal.toml:/root/.modal.toml:ro" -- \
+    python evaluate.py --env_type swarm_math --training_config configs/gemma4-swarm.yaml \
     --dataset data/swarm_eval.jsonl --prompt_field prompt --context_fields problems --num_examples 1000 \
     --base_url "$url" --model "$model" --api_key "$key" --seed "$seed" "$@"

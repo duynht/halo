@@ -36,6 +36,8 @@ for key in "${POOL_KEYS[@]}"; do
     grep -q "^$key=" "$REPO_DIR/.env" || { echo "$key is missing from .env"; exit 1; }
 done
 
+[[ -f "$HOME/.modal.toml" ]] || { echo "no ~/.modal.toml: run modal token new (run_python needs it)"; exit 1; }
+
 # The weight transfer runs over NCCL sockets. These are the settings Halo's docker-compose files use.
 nccl=(-e NCCL_IB_DISABLE=1 -e NCCL_NET=Socket -e NCCL_P2P_LEVEL=NVL -e "NCCL_SOCKET_IFNAME=^docker,veth")
 
@@ -67,8 +69,9 @@ if [[ -n "${bucket:-}" ]]; then
     syncer=$!
 fi
 
-halo_run --gpus all --shm-size=32g -e CUDA_VISIBLE_DEVICES="$TRAINER_GPUS" -e DIST_NCCL_TIMEOUT_MINUTES=120 \
-    "${nccl[@]}" -- \
+# run_python runs in a Modal Sandbox, with this machine's Modal login.
+halo_run --gpus all --shm-size=32g -v "$HOME/.modal.toml:/root/.modal.toml:ro" \
+    -e CUDA_VISIBLE_DEVICES="$TRAINER_GPUS" -e DIST_NCCL_TIMEOUT_MINUTES=120 "${nccl[@]}" -- \
     torchrun --nproc_per_node="$(tr , '\n' <<<"$TRAINER_GPUS" | wc -l)" train.py "$config" \
     --output_dir="runs/$run" --seed="$seed" ${MAX_STEPS:+--max_steps=$MAX_STEPS} \
     ${RESUME:+--resume_from_checkpoint=True}
