@@ -87,12 +87,13 @@ set -a
 source "$REPO_DIR/.env"
 set +a
 # run_python runs in a Modal Sandbox: the active profile of this machine's Modal login.
-eval "$(python3 -c '
+modal_tokens=$(python3 -c '
 import tomllib, pathlib
 profiles = tomllib.loads((pathlib.Path.home() / ".modal.toml").read_text())
 name, conf = next(((n, c) for n, c in profiles.items() if c.get("active")), next(iter(profiles.items())))
-print(f"export MODAL_TOKEN_ID={conf[\"token_id\"]} MODAL_TOKEN_SECRET={conf[\"token_secret\"]}")
-')"
+print("export MODAL_TOKEN_ID=" + conf["token_id"] + " MODAL_TOKEN_SECRET=" + conf["token_secret"])
+')
+eval "$modal_tokens"
 hf buckets info "${bucket#hf://buckets/}" >/dev/null 2>&1 || hf buckets create swarm-tool-use-runs --private
 hf buckets sync "$stage" "$bucket/code/$commit"
 
