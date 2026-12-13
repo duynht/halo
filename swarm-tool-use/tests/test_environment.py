@@ -149,3 +149,23 @@ def test_no_python_tool_unless_runs_are_given():
     episode = Episode()
     names = {tool["function"]["name"] for tool in episode.env.get_tools_schema()}
     assert names == {"solve", "submit"}
+
+
+def test_helper_terms_pay_parallel_and_finished_calls_and_critical_steps_count_turns():
+    episode = Episode(parallel_weight=0.1, finish_weight=0.2)
+    # Turn 1: two calls side by side. Turn 2: one call alone. Turn 3: submit.
+    episode.turn(call("solve", 0, problem_id="P1", pool="cheap"), call("solve", 1, problem_id="P2", pool="cheap"))
+    episode.turn(call("solve", 2, problem_id="P2", pool="strong"))
+    step = episode.turn(call("submit", 3, answers={"P1": "7", "P2": "12"}))
+    metrics = step.info[METRICS_KEY]
+    assert metrics["swarm/parallel_share"] == 2 / 3
+    assert metrics["swarm/finished_share"] == 1.0
+    assert metrics["swarm/critical_steps"] == 5.0  # three turns, two of them with subagent calls
+    components = step.info[REWARD_COMPONENTS_KEY]
+    assert abs(components["reward/parallel"] - 0.1 * 2 / 3) < 1e-9
+    assert abs(components["reward/finish"] - 0.2) < 1e-9
+
+
+def test_writing_limit_is_stated_only_when_set():
+    assert "32,768 tokens" in Episode(writing_limit=32768).env.system_prompt
+    assert "tokens for the whole batch" not in Episode().env.system_prompt

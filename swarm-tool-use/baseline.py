@@ -2,8 +2,8 @@
 limit of a training config. evaluate.py scores a model leading the swarm; these are what it has to beat.
 
 Two policies:
-- ``single``: one call per problem to the pool ``--pool`` names, its answer submitted. The score is that pool's
-  accuracy.
+- ``single``: one call per problem to the pool ``--pool`` names, its answer submitted, with no budget. The score is
+  that pool's accuracy.
 - ``vote``: the budget shared equally among the problems, all on ``--pool``, the most common answer submitted (ties go
   to the earliest). A fixed swarm policy that training has to beat.
 
@@ -23,7 +23,7 @@ from collections import Counter
 from pathlib import Path
 
 import yaml
-from swarm_tool_use.environment import METRICS_KEY, SwarmMathEnvironment
+from swarm_tool_use.environment import METRICS_KEY, STATE_KEY, SwarmMathEnvironment
 
 
 def call(name: str, index: int, **arguments) -> dict:
@@ -36,12 +36,9 @@ async def scripted_episode(env: SwarmMathEnvironment, row: dict, pool: str, call
     solves = [call("solve", i, problem_id=p["id"], pool=pool) for i, p in enumerate(problems * calls_per_problem)]
     (step,) = await env.step_async(ids, [""], [{"tool_calls": solves}])
     answers: dict[str, list[str]] = {}
-    for message in step.trajectory.messages:
-        if message.role == "tool" and message.content.startswith(f"{pool} on "):
-            problem_id, rest = message.content.removeprefix(f"{pool} on ").split(": ", 1)
-            answer = rest.split(" (", 1)[0]
-            if answer != "no final answer":
-                answers.setdefault(problem_id, []).append(answer)
+    for attempt in step.trajectory.info[STATE_KEY].attempts:
+        if attempt.answer is not None:
+            answers.setdefault(attempt.problem_id, []).append(attempt.answer)
     chosen = {pid: Counter(found).most_common(1)[0][0] for pid, found in answers.items()}
     (step,) = await env.step_async(ids, [""], [{"tool_calls": [call("submit", 0, answers=chosen)]}])
     return step.info[METRICS_KEY]
@@ -54,6 +51,9 @@ async def run(args) -> list[dict]:
     kwargs["subagents"] = [s for s in kwargs["subagents"] if s["name"] == args.pool]
     if not kwargs["subagents"]:
         raise SystemExit(f"no pool {args.pool!r} in {args.config}")
+    if args.policy == "single":
+        # One call per problem whatever the pool costs: this policy measures the pool's accuracy, not a budget.
+        kwargs["budget"] = kwargs["subagents"][0].get("cost", 1.0) * 1000
     env = SwarmMathEnvironment(**kwargs)
     rows = [json.loads(line) for line in Path(args.data).read_text().splitlines()][: args.batches]
     gate = asyncio.Semaphore(args.concurrency)

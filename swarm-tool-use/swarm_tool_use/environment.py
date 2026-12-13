@@ -1,8 +1,10 @@
 """An orchestrator that solves a batch of competition maths problems with a swarm of subagents from several providers.
 It sends a problem to a fresh subagent of a pool it names with ``solve``, as many at once as it likes within one turn,
 while its budget lasts, and hands in one answer per problem with ``submit``. Each pool is a fixed model behind an
-OpenAI-compatible API, with a price per call in budget units, so only the orchestrator trains. The score is the share
-of problems answered correctly."""
+OpenAI-compatible API, with a price per call in budget units, so only the orchestrator trains, as in Kimi K2.5's
+Parallel-Agent RL. The score is the share of problems answered correctly. Two helper terms from that paper can be added
+to it: one for calls that run beside others in the same turn, so the orchestrator does not fall back to working alone,
+and one for calls that finish with an answer, so it cannot earn the first by starting calls that do nothing."""
 
 import asyncio
 import json
@@ -32,6 +34,10 @@ SYSTEM_PROMPT = (
     "units for the whole batch.\n\nPools:\n{pools}\n\nWhen you are done, call `submit` once with an object that maps "
     'each problem id to your answer, such as `{{"P1": "42", "P2": "7"}}`. Every answer is an integer. A problem you '
     "leave out counts as wrong."
+)
+WRITING_PROMPT = (
+    " Your own writing, your thinking included, is limited to about {tokens:,} tokens for the whole batch, so leave "
+    "the solving to the subagents and submit before you run out."
 )
 PYTHON_PROMPT = (
     " You can also run Python with `run_python`, {runs} times for the batch, to check an answer by computation; it "
@@ -105,13 +111,16 @@ class SwarmMathEnvironment(AsyncNativeToolUseEnvironment):
     # Halo pays each successful call by default; here only the answers count, and spend_cost prices the calls.
     DEFAULT_TOOL_SUCCESS_REWARD = 0.0
     DEFAULT_TOOL_ERROR_PENALTY = 0.0
-    SHAPING_COMPONENTS = ("spend",)
+    SHAPING_COMPONENTS = ("spend", "parallel", "finish")
 
     def __init__(
         self,
         subagents: list[dict[str, Any]] | None = None,
         budget: float = 12.0,
         spend_cost: float = 0.0,
+        parallel_weight: float = 0.0,
+        finish_weight: float = 0.0,
+        writing_limit: int | None = None,
         python_runs: int = 0,
         python_timeout: float = 30.0,
         sandbox_backend: str | None = None,
@@ -122,7 +131,10 @@ class SwarmMathEnvironment(AsyncNativeToolUseEnvironment):
     ):
         """``subagents`` lists the pools, each with the arguments of :class:`SubagentPool`. ``budget`` is what an
         episode may spend, in the units of the pools' prices, and ``spend_cost`` is charged per unit spent, against a
-        score of 1 for a batch all correct. ``python_runs`` above 0 adds the ``run_python`` tool with that many runs
+        score of 1 for a batch all correct. ``parallel_weight`` pays for the share of ``solve`` calls made in a turn
+        with at least one other, and ``finish_weight`` for the share that returned a final answer. ``writing_limit``,
+        when set, tells the orchestrator how many tokens it may write in an episode: the config's
+        ``rollout_max_episode_tokens``, which it would otherwise meet unwarned. ``python_runs`` above 0 adds the ``run_python`` tool with that many runs
         an episode, each in a fresh session of Halo's sandbox ``sandbox_backend`` (local, bubblewrap, modal or
         baseten). ``pools`` and ``sandbox`` replace the pools and the sandbox in tests."""
         if pools is None:
@@ -131,11 +143,15 @@ class SwarmMathEnvironment(AsyncNativeToolUseEnvironment):
             raise ValueError("the environment needs at least one subagent pool in subagents")
         if len({p.name for p in pools}) != len(pools):
             raise ValueError("subagent pool names must be unique")
-        if budget < min(p.cost for p in pools) or spend_cost < 0:
-            raise ValueError("budget must cover one call of the cheapest pool, and spend_cost must not be negative")
+        if budget < min(p.cost for p in pools):
+            raise ValueError("budget must cover one call of the cheapest pool")
+        if min(spend_cost, parallel_weight, finish_weight) < 0:
+            raise ValueError("spend_cost, parallel_weight and finish_weight must not be negative")
         self.pools = {p.name: p for p in pools}
         self.budget = float(budget)
         self.spend_cost = spend_cost
+        self.parallel_weight = parallel_weight
+        self.finish_weight = finish_weight
         self.python_runs = python_runs
         self.python_timeout = python_timeout
         self.sandbox = None
@@ -146,6 +162,8 @@ class SwarmMathEnvironment(AsyncNativeToolUseEnvironment):
         kwargs.setdefault("max_tool_calls_per_turn", 16)
         listing = "\n".join(f"- {p.name}: {p.about}; {p.cost:g} units a call" for p in pools)
         prompt = SYSTEM_PROMPT.format(budget=self.budget, pools=listing)
+        if writing_limit:
+            prompt += WRITING_PROMPT.format(tokens=writing_limit)
         if python_runs > 0:
             prompt += PYTHON_PROMPT.format(runs=python_runs)
         super().__init__(tool_registry=self._build_tools(), system_prompt=prompt, **kwargs)
@@ -276,14 +294,21 @@ class SwarmMathEnvironment(AsyncNativeToolUseEnvironment):
             is_correct_answer(submitted[pid], p["answer"]) for pid, p in state.problems.items() if pid in submitted
         )
         score = correct / len(state.problems)
-        trajectory.info[METRICS_KEY] = self._metrics(state, score)
-        return EpisodeGrade(score, {"spend": -self.spend_cost * state.spent})
+        metrics = self._metrics(state, score)
+        trajectory.info[METRICS_KEY] = metrics
+        shaping = {
+            "spend": -self.spend_cost * state.spent,
+            "parallel": self.parallel_weight * metrics["swarm/parallel_share"],
+            "finish": self.finish_weight * metrics["swarm/finished_share"],
+        }
+        return EpisodeGrade(score, shaping)
 
     def _metrics(self, state: SwarmState, score: float) -> dict[str, float]:
         attempts, count = state.attempts, len(state.problems)
         per_turn: dict[int, int] = {}
         for a in attempts:
             per_turn[a.turn] = per_turn.get(a.turn, 0) + 1
+        beside_others = sum(n for n in per_turn.values() if n > 1)
         metrics = {
             "outcome/score": score,
             "swarm/submitted": float(state.submitted is not None),
@@ -291,6 +316,11 @@ class SwarmMathEnvironment(AsyncNativeToolUseEnvironment):
             "swarm/calls": float(len(attempts)),
             "swarm/python_runs": float(state.python_runs),
             "swarm/most_calls_in_one_turn": float(max(per_turn.values(), default=0)),
+            "swarm/parallel_share": beside_others / len(attempts) if attempts else 0.0,
+            "swarm/finished_share": sum(a.answer is not None for a in attempts) / len(attempts) if attempts else 0.0,
+            # Kimi's Critical Steps: the steps that had to run one after another. Each orchestrator turn is one, and a
+            # turn that called subagents adds one more, since its calls ran side by side.
+            "swarm/critical_steps": float(state.turn + len(per_turn)),
             "swarm/problems_delegated_share": len({a.problem_id for a in attempts}) / count,
             # The best any choice among the subagents' answers could have scored.
             "swarm/some_subagent_right_share": len({a.problem_id for a in attempts if a.correct}) / count,

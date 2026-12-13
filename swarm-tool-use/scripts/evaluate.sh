@@ -10,7 +10,7 @@ endpoint="$1"; shift
 seed="${SEED:-0}"
 if [[ "$endpoint" == openrouter ]]; then
     url=https://openrouter.ai/api/v1 model=google/gemma-4-26b-a4b-it key='$OPENROUTER_API_KEY'
-    extra=(-e 'HALO_EVAL_EXTRA_BODY={"reasoning": {"effort": "medium"}}')
+    extra=(-e 'HALO_EVAL_EXTRA_BODY={"reasoning": {"effort": "low"}}')
 else
     url="$endpoint" model="$1" key=EMPTY extra=(); shift
 fi
