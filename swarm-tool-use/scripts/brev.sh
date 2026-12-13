@@ -11,11 +11,14 @@
 # .env with the pools' keys, ~/.modal.toml for run_python's Modal Sandbox, and the Hugging Face token, with which
 # train_local.sh copies the run to the private bucket every 10 minutes. The run therefore survives the instance and
 # continues on Hugging Face Jobs with RESUME.
+#
+# Every step after create connects to the instance over SSH, on a high port such as 27932. A network that allows only
+# listed outbound ports blocks it, and brev exec then times out; run these steps from a machine without that limit.
 source "$(dirname "$0")/_common.sh"
 
 name="${INSTANCE:-swarm-tool-use}"
 type="${INSTANCE_TYPE:-dmz.h100x2.pcie}"
-remote=/home/ubuntu/halo-private
+remote="~/halo-private"   # the home folder: the user is nvidia on dmz.h100x2.pcie
 step="${1:?create, setup, train, log or delete}"
 shift
 
@@ -32,26 +35,26 @@ setup)
     cp -r "$PROJECT_DIR/data/swarm" "$stage/swarm-data"
     cp "$REPO_DIR/.env" "$stage/env" && cp "$HOME/.modal.toml" "$stage/modal.toml"
     cp "${HF_HOME:-$HOME/.cache/huggingface}/token" "$stage/hf-token"
-    brev copy --host "$stage/" "$name:/home/ubuntu/stage/"
-    brev exec "$name" "set -e
-        rm -rf $remote && git clone -q /home/ubuntu/stage/repo.bundle $remote
-        mkdir -p $remote/swarm-tool-use/data && cp -r /home/ubuntu/stage/swarm-data $remote/swarm-tool-use/data/swarm
-        install -m 600 /home/ubuntu/stage/env $remote/.env
-        install -m 600 /home/ubuntu/stage/modal.toml ~/.modal.toml
-        mkdir -p ~/.cache/huggingface && install -m 600 /home/ubuntu/stage/hf-token ~/.cache/huggingface/token
-        rm -rf /home/ubuntu/stage
+    brev copy --host "$stage/" "$name:stage/"
+    brev exec --host "$name" "set -e
+        rm -rf $remote && git clone -q ~/stage/repo.bundle $remote
+        mkdir -p $remote/swarm-tool-use/data && cp -r ~/stage/swarm-data $remote/swarm-tool-use/data/swarm
+        install -m 600 ~/stage/env $remote/.env
+        install -m 600 ~/stage/modal.toml ~/.modal.toml
+        mkdir -p ~/.cache/huggingface && install -m 600 ~/stage/hf-token ~/.cache/huggingface/token
+        rm -rf ~/stage
         pip install -q -U 'huggingface_hub[cli]' >/dev/null
         docker pull -q $TRAIN_IMAGE && docker pull -q $VLLM_IMAGE
         nvidia-smi --query-gpu=name,memory.total --format=csv"
     ;;
 train)
     config="${1:-configs/gemma4-swarm.yaml}" seed="${2:-0}"
-    brev exec "$name" "cd $remote/swarm-tool-use && MAX_STEPS=${MAX_STEPS:-} RESUME=${RESUME:-} \
+    brev exec --host "$name" "cd $remote/swarm-tool-use && MAX_STEPS=${MAX_STEPS:-} RESUME=${RESUME:-} \
         nohup bash scripts/train_local.sh $config $seed > ~/train.log 2>&1 &
         echo started; sleep 2; tail -3 ~/train.log"
     ;;
 log)
-    brev exec "$name" "tail -${LINES:-40} ~/train.log"
+    brev exec --host "$name" "tail -${LINES:-40} ~/train.log"
     ;;
 delete)
     brev delete "$name"
