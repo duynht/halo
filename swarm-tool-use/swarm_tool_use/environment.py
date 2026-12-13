@@ -11,6 +11,8 @@ import json
 from dataclasses import dataclass, field
 from typing import Any
 
+import openai
+
 from halo.env import env_str
 from halo.environments.episodes.episode_keys import COMPLETED_KEY
 from halo.environments.episodes.episode_scoring import EpisodeGrade
@@ -106,6 +108,7 @@ class SwarmState:
     attempts: list[Attempt] = field(default_factory=list)
     spent: float = 0.0
     python_runs: int = 0
+    failed_calls: int = 0
     submitted: dict[str, str] | None = None
     turn: int = 0
 
@@ -249,7 +252,15 @@ class SwarmMathEnvironment(AsyncNativeToolUseEnvironment):
         # Charged before the call, so calls running at the same time cannot overspend together.
         state.spent += subagents.cost
         hint = f"\n\nTry this approach: {approach.strip()}" if approach and str(approach).strip() else ""
-        text, tokens = await subagents.solve(SUBAGENT_PROMPT.format(problem=problem["problem"], approach=hint))
+        try:
+            text, tokens = await subagents.solve(SUBAGENT_PROMPT.format(problem=problem["problem"], approach=hint))
+        except openai.APIError as error:
+            # The provider failed after the client's own retries, such as a 529 when it is overloaded. The call is
+            # refunded and the orchestrator told, so a provider outage does not cost it budget.
+            state.spent -= subagents.cost
+            state.failed_calls += 1
+            reason = getattr(error, "status_code", None) or type(error).__name__
+            return f"{subagents.name} failed on {problem['id']} at its provider ({reason}); the call was refunded."
         boxed = extract_last_boxed(text)
         answer = boxed.strip() if boxed else None
         correct = answer is not None and is_correct_answer(answer, problem["answer"])
@@ -320,6 +331,7 @@ class SwarmMathEnvironment(AsyncNativeToolUseEnvironment):
             "swarm/spent": state.spent,
             "swarm/calls": float(len(attempts)),
             "swarm/python_runs": float(state.python_runs),
+            "swarm/failed_calls": float(state.failed_calls),
             "swarm/most_calls_in_one_turn": float(max(per_turn.values(), default=0)),
             "swarm/parallel_share": beside_others / len(attempts) if attempts else 0.0,
             "swarm/finished_share": sum(a.answer is not None for a in attempts) / len(attempts) if attempts else 0.0,

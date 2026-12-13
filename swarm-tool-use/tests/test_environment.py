@@ -5,6 +5,8 @@ import asyncio
 import json
 import re
 
+import httpx
+import openai
 from swarm_tool_use.environment import METRICS_KEY, SwarmMathEnvironment
 
 from halo.environments.episodes.episode_keys import REWARD_COMPONENTS_KEY
@@ -174,3 +176,24 @@ def test_writing_limit_is_stated_only_when_set():
 def test_the_turn_limit_is_stated():
     assert "You have 3 turns" in Episode(max_turns=3).env.system_prompt
     assert "You have 8 turns" in Episode().env.system_prompt
+
+
+class DownPool(ScriptedPool):
+    """A pool whose provider fails every call."""
+
+    async def solve(self, prompt: str) -> tuple[str, int]:
+        raise openai.APIConnectionError(request=httpx.Request("POST", "http://provider"))
+
+
+def test_a_call_the_provider_fails_is_refunded_and_counted():
+    down = DownPool("down", 3)
+    env = SwarmMathEnvironment(pools=[down], budget=5)
+    ids, _ = asyncio.run(env.reset_async(["p"], [{"problems": json.dumps(PROBLEMS)}]))
+    (step,) = asyncio.run(
+        env.step_async(ids, [""], [{"tool_calls": [call("solve", 0, problem_id="P1", pool="down")]}])
+    )
+    assert tool_texts(step) == ["down failed on P1 at its provider (APIConnectionError); the call was refunded."]
+    calls = [call("submit", 1, answers={"P1": "7"})]
+    (step,) = asyncio.run(env.step_async(ids, [""], [{"tool_calls": calls}]))
+    assert step.info[METRICS_KEY]["swarm/spent"] == 0.0
+    assert step.info[METRICS_KEY]["swarm/failed_calls"] == 1.0
