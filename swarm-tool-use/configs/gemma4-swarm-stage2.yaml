@@ -1,5 +1,7 @@
 # Stage 2 of configs/gemma4-swarm.yaml: the same run, resumed from checkpoint-20 with both helper terms at 0, the
-# two-step form of the decay to 0 in Kimi K2.5. tests/test_configs.py checks that nothing else differs.
+# two-step form of the decay to 0 in Kimi K2.5. It also runs no evaluation, to keep the run inside its Hugging Face
+# Jobs budget: checkpoints 30 and 40 are evaluated afterwards with scripts/evaluate.sh. tests/test_configs.py checks
+# that nothing else differs.
 
 # Gemma 4 26B-A4B learns to lead a swarm of subagents from several providers on competition maths. One vLLM server
 # serves the policy and one GPU trains its LoRA; the subagents are fixed models behind their providers' APIs, so only
@@ -140,9 +142,9 @@ fp32_grad_reduce: true
 bf16: true
 
 # --- Eval: the 22 test batches in one round, at step 0 (the untrained orchestrator) and every 10 steps ---
-eval_strategy: steps
+eval_strategy: "no"
 eval_steps: 10
-eval_on_start: true
+eval_on_start: false
 num_generations_eval: 1
 eval_rollout_batch_size: 22
 dataloader_drop_last: false
