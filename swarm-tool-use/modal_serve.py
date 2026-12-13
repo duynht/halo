@@ -20,7 +20,8 @@ REVISION = "4d7ae4984b7db7de8f8457170b3f1a419ee76d52"
 TEMPLATE = Path(__file__).resolve().parents[1] / "jinja-templates/gemma4/gemma4-reasoning-effort.jinja"
 
 image = (
-    modal.Image.from_registry("public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0")
+    # Modal cannot tell which Python this image holds, so it adds its own for its runtime; vLLM runs on the image's.
+    modal.Image.from_registry("public.ecr.aws/whitecircle/halo:vllm-0.32.0-1.3.0", add_python="3.12")
     .entrypoint([])
     .run_commands(f"python3 -m pip install --no-cache-dir 'modal=={modal.__version__}'")
     # Nothing trains against this server, so vLLM's weight-loading routes stay off.
