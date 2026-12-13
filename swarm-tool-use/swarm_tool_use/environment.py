@@ -35,6 +35,10 @@ SYSTEM_PROMPT = (
     'each problem id to your answer, such as `{{"P1": "42", "P2": "7"}}`. Every answer is an integer. A problem you '
     "leave out counts as wrong."
 )
+TURNS_PROMPT = (
+    " You have {turns} turns: each of your replies is one, and one reply can make many calls. Submit by your last "
+    "turn, or the batch scores 0."
+)
 WRITING_PROMPT = (
     " Your own writing, your thinking included, is limited to about {tokens:,} tokens for the whole batch, so leave "
     "the solving to the subagents and submit before you run out."
@@ -162,6 +166,7 @@ class SwarmMathEnvironment(AsyncNativeToolUseEnvironment):
         kwargs.setdefault("max_tool_calls_per_turn", 16)
         listing = "\n".join(f"- {p.name}: {p.about}; {p.cost:g} units a call" for p in pools)
         prompt = SYSTEM_PROMPT.format(budget=self.budget, pools=listing)
+        prompt += TURNS_PROMPT.format(turns=kwargs.get("max_turns") or self.DEFAULT_MAX_TURNS)
         if writing_limit:
             prompt += WRITING_PROMPT.format(tokens=writing_limit)
         if python_runs > 0:

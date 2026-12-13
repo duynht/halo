@@ -169,3 +169,8 @@ def test_helper_terms_pay_parallel_and_finished_calls_and_critical_steps_count_t
 def test_writing_limit_is_stated_only_when_set():
     assert "32,768 tokens" in Episode(writing_limit=32768).env.system_prompt
     assert "tokens for the whole batch" not in Episode().env.system_prompt
+
+
+def test_the_turn_limit_is_stated():
+    assert "You have 3 turns" in Episode(max_turns=3).env.system_prompt
+    assert "You have 8 turns" in Episode().env.system_prompt
