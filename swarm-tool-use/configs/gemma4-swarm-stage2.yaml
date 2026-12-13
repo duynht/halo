@@ -1,4 +1,4 @@
-# Stage 2 of configs/gemma4-swarm.yaml: the same run, resumed from checkpoint-30 with both helper terms at 0, the
+# Stage 2 of configs/gemma4-swarm.yaml: the same run, resumed from checkpoint-20 with both helper terms at 0, the
 # two-step form of the decay to 0 in Kimi K2.5. tests/test_configs.py checks that nothing else differs.
 
 # Gemma 4 26B-A4B learns to lead a swarm of subagents from several providers on competition maths. One vLLM server
@@ -35,8 +35,8 @@ environment_kwargs:
   budget: 24                 # units an episode may spend; a unit is about $0.001
   spend_cost: 0.0            # charged per unit spent, against 1 for a batch all correct
   # Kimi K2.5's helper terms, against a score of 1 for a batch all correct. The paper anneals both to 0; Halo gives
-  # an environment no training step, so this run sets them to 0 in two stages: these values for steps 1 to 30,
-  # then a resume from checkpoint-30 under configs/gemma4-swarm-stage2.yaml, which sets both to 0.
+  # an environment no training step, so this run sets them to 0 in two stages: these values for steps 1 to 20,
+  # then a resume from checkpoint-20 under configs/gemma4-swarm-stage2.yaml, which sets both to 0.
   parallel_weight: 0.0       # stage 2: the helper terms are off
   finish_weight: 0.0         # stage 2: the helper terms are off
   # run_python in a Modal Sandbox (Halo's modal backend), 4 runs an episode, for checking answers by computation.
@@ -103,6 +103,8 @@ rollout_max_answer_tokens: 2048
 rollout_max_episode_tokens: 32768
 rollout_reasoning_end_token: "<channel|>"   # Gemma 4's end of thinking, which vLLM's thinking budget forces
 
+enable_prefetch: true   # the next step's rollouts run during this step's update, as in the recipe
+
 # --- GRPO objective, KL-free with the recipe's importance-sampling bands ---
 num_generations: 8
 use_chunked_grpo_logprobs: true   # Gemma 4's vocabulary of about 262,000 tokens
@@ -125,8 +127,9 @@ mask_truncated_completions: false
 per_device_train_batch_size: 1
 per_device_eval_batch_size: 1
 gradient_accumulation_steps: 32   # 32 episodes per training step: 4 batches, each played 8 times
-max_steps: 60
-learning_rate: 5.0e-06            # above the recipe's 3e-6 for 300 steps, since this run has 60
+# 40 steps fit before the competition's cutoff: the untrained model's 22 test episodes took about 20 minutes.
+max_steps: 40
+learning_rate: 5.0e-06            # above the recipe's 3e-6 for 300 steps, since this run has 40
 lr_scheduler_type: cosine
 warmup_steps: 3
 moe_balancing: none               # Gemma 4 has no load-balancing path
