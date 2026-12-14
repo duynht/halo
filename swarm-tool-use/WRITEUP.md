@@ -2,9 +2,9 @@
 
 Team lead: @duynht
 
-This project trains a weak model to lead strong ones. The leader is Gemma 4 26B-A4B, a mixture-of-experts model with 4 billion parameters active per token. Its workers include DeepSeek V4.1 Flash and gpt-oss-120b, which solve far more of the task than the leader does. The leader's job is to route work: it decides which worker gets each problem, spends a fixed budget, and hands in the answers. Reinforcement learning has to teach it whom to trust, using only the final reward.
+This project trains a weak model to lead strong ones. The leader is Gemma 4 26B-A4B, a mixture-of-experts model with 4 billion parameters active per token. Its workers include DeepSeek V4.1 Flash and gpt-oss-120b, which solve far more of the task than the leader does. The leader's job is to route work: it decides which worker gets each problem, spends a fixed budget, and hands in the answers. Reinforcement learning has to teach it whom to trust, using only the final reward. This matters because a small model is cheap enough to run every turn, while strong models are expensive per call: a leader that routes well gets strong-model answers at small-model cost.
 
-I post-trained the leader with Halo's environmental GRPO on competition maths. The workers stay fixed behind their providers' APIs and only the leader trains, as in the Parallel-Agent RL of the Kimi K2.5 report. Evaluation uses 22 held-out batches of four AIME and HMMT problems from 2025 and 2026.
+I post-trained the leader with Halo's environmental GRPO on competition maths. The workers stay fixed behind their providers' APIs and only the leader trains, as in the Parallel-Agent RL of the Kimi K2.5 report. Evaluation uses 22 held-out batches of four AIME and HMMT problems from 2025 and 2026. These are recent competition problems with integer answers, so grading is exact, and the four workers span a wide range of accuracy on them.
 
 The final leader scores 0.583, up from 0.417 for the untrained model, a gain of +0.167 per batch (95% interval +0.045 to +0.280). Plain GRPO reached 0.451; the jump came from off-policy guidance, which places a fixed rule's episode in every training group.
 

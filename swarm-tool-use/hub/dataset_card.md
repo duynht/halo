@@ -15,7 +15,7 @@ configs:
 
 # Swarm maths batches
 
-This dataset is part of a submission to the White Circle Halo Competition, track `ft-gemma`.
+This dataset is part of a submission to the White Circle Halo Competition, track `ft-gemma`. It trains and evaluates `duynht/gemma-4-26b-a4b-swarm-orchestrator`, a Gemma 4 26B-A4B LoRA trained with Halo's environmental GRPO.
 
 Each row is one episode of the swarm environment: `prompt` names the batch and `problems` is a JSON list of four problems, each with an id, the problem text and its integer answer.
 
