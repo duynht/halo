@@ -34,7 +34,7 @@ partner_tracks: [nebius, openrouter, modal]
 title: "Gemma 4 26B-A4B trained with Halo to orchestrate stronger models on competition maths"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: "A weaker model leads stronger ones: Gemma 4 26B-A4B routes batches of four competition maths problems to worker models at Nebius Token Factory and OpenRouter, two of which solve far more problems alone than it does, within a budget, and submits their answers. New environment swarm-tool-use/swarm_tool_use/environment.py on Halo's AsyncNativeToolUseEnvironment. Trained in two stages with Halo's environmental GRPO: 36 steps of plain GRPO, then 10 steps in which every group of 8 episodes holds one episode of a fixed rule played for real (off-policy guidance after LUFFY, swarm_tool_use/guidance.py). Nothing in halo/ changed."
+description: "A weaker model leads stronger ones: Gemma 4 26B-A4B routes batches of four competition maths problems to worker models at Nebius Token Factory and OpenRouter, two of which solve far more problems alone than it does, within a budget, and submits their answers. New environment swarm-tool-use/swarm_tool_use/environment.py on Halo's AsyncNativeToolUseEnvironment. Trained in two stages with Halo's environmental GRPO: 36 steps of plain GRPO, then 13 steps in which every group of 8 episodes holds one episode of a fixed rule played for real (off-policy guidance after LUFFY, swarm_tool_use/guidance.py). Nothing in halo/ changed."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
@@ -71,7 +71,7 @@ result:
   metric: "share of problems answered correctly"        # what you measured, for example "tokens per second per GPU" or "task success"
   unit: "fraction of 88 problems in 22 batches"
   baseline: 0.417    # headline number WITHOUT your change (base commit, or the base model)
-  value: 0.523       # the same WITH it
+  value: 0.583       # the same WITH it
   repeats: 3     # how many times you measured each side. At least 3.
   seed: 0
   conditions: "22 held-out batches of four AIME and HMMT 2025-2026 problems; the environment, worker pools, budget of 24, 8 turns and per-turn caps of configs/gemma4-swarm.yaml; temperature 1.0; seeds 0, 1 and 2"    # anything else that fixes the measurement: batch size, context length, sampling settings
@@ -80,9 +80,9 @@ result:
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
   points: 
-    - {label: "seed 0", baseline: 0.33, value: 0.591}
-    - {label: "seed 1", baseline: 0.318, value: 0.523}
-    - {label: "seed 2", baseline: 0.602, value: 0.455}        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+    - {label: "seed 0", baseline: 0.33, value: 0.523}
+    - {label: "seed 1", baseline: 0.318, value: 0.591}
+    - {label: "seed 2", baseline: 0.602, value: 0.636}        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -164,8 +164,8 @@ writeup: "https://huggingface.co/spaces/duynht/gemma-4-swarm-orchestrator"      
 artifacts: []       # paths with logs, traces or profiles
 agents: 
   - {name: "Claude Code", model: "claude-opus-5-5"}          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: "The eval command calls the worker models at Nebius Token Factory and OpenRouter, so it needs NEBIUS_API_KEY and OPENROUTER_API_KEY in .env. The first training stage ran with HOURS=12 bash swarm-tool-use/scripts/train_hf.sh (configs/gemma4-swarm.yaml, 36 steps); finetune.command is the second stage, which starts from its checkpoint 35. The reported numbers were measured against vLLM servers on Modal H100s with the same flags as score.sh."           # free form: anything else the judges should know
-limitations: "The gain of the final adapter over the base model (+0.106 per batch, 95% bootstrap interval -0.045 to +0.246) is not significant on 22 batches. A fixed rule (three problems to DeepSeek, one to gpt-oss) scores 0.852, far above every trained leader, and both the rule and the worker prices were chosen from accuracies measured on the evaluation problems. One training run per stage. Provider overload errors add noise to the evaluation. The evaluation needs paid API keys."     # free form: where it does not help, what it costs, what you did not test
+notes: "The eval command calls the worker models at Nebius Token Factory and OpenRouter, so it needs NEBIUS_API_KEY and OPENROUTER_API_KEY in .env. The first training stage ran with HOURS=12 bash swarm-tool-use/scripts/train_hf.sh (configs/gemma4-swarm.yaml, 36 steps); finetune.command is the second stage, which starts from its checkpoint 35; after 10 steps it was continued for 3 more from its checkpoint 10 (--init-adapter set to that checkpoint, --max-steps 8 --save-steps 1), stopped at the deadline after step 3. The reported numbers were measured against vLLM servers on Modal H100s with the same flags as score.sh."           # free form: anything else the judges should know
+limitations: "The final adapter's gain over the base model is +0.167 per batch (95% bootstrap interval +0.045 to +0.280), measured on only 22 batches. A fixed rule (three problems to DeepSeek, one to gpt-oss) scores 0.852, far above every trained leader, and both the rule and the worker prices were chosen from accuracies measured on the evaluation problems. One training run per stage. Provider overload errors add noise to the evaluation. The evaluation needs paid API keys."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.

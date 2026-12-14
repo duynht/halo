@@ -16,7 +16,7 @@ I trained a weaker model to orchestrate stronger ones. Gemma 4 26B-A4B leads a s
 
 The new environment, `swarm-tool-use/swarm_tool_use/environment.py`, builds on Halo's `AsyncNativeToolUseEnvironment`: `solve` sends a problem to a worker pool at Nebius Token Factory or OpenRouter, `run_python` runs a program, and `submit` ends the batch. Only the leader trains, as in the Parallel-Agent RL of Kimi K2.5. The reward is the share of problems right plus Kimi's two helper terms at 0.1.
 
-Training ran in two stages. The first is plain GRPO from the untrained model (36 steps). It never found the obvious policy, so the second stage continues from it with off-policy guidance after LUFFY: in each group of 8 episodes, one is the fixed rule playing the same batch with real worker calls, which pulls the leader toward the rule while its own episodes can still beat it (`swarm_tool_use/guidance.py`, 10 steps). Nothing in `halo/` changed.
+Training ran in two stages. The first is plain GRPO from the untrained model (36 steps). It never found the obvious policy, so the second stage continues from it with off-policy guidance after LUFFY: in each group of 8 episodes, one is the fixed rule playing the same batch with real worker calls, which pulls the leader toward the rule while its own episodes can still beat it (`swarm_tool_use/guidance.py`, 13 steps). Nothing in `halo/` changed.
 
 ## Result
 
@@ -24,10 +24,11 @@ The score is the mean share of problems answered correctly on 22 held-out batche
 
 - Gemma 4 26B-A4B-it, untrained: 0.417 (0.330, 0.318, 0.602).
 - After the first stage, checkpoint 35: 0.451 (0.409, 0.443, 0.500).
-- After the second stage, checkpoint 10: 0.523 (0.591, 0.523, 0.455).
+- During the second stage, checkpoint 10: 0.523 (0.591, 0.523, 0.455).
+- After the second stage, checkpoint 13, the submitted adapter: 0.583 (0.523, 0.591, 0.636).
 - The fixed rule, three problems to DeepSeek and one to gpt-oss: 0.852, one run.
 
-The second stage gives the best leader: +0.106 over the untrained model per batch, with a 95% bootstrap interval from −0.045 to +0.246, so the gain is not yet significant on 22 batches. Its behaviour moved toward the rule: it sends more calls to gpt-oss than to the weaker Lightning, which cost the same, and submits more batches. It still calls DeepSeek far less than the rule does, so most of the gap to 0.852 remains.
+The second stage gives the best leader: +0.167 over the untrained model per batch, with a 95% bootstrap interval from +0.045 to +0.280, and +0.133 over the first stage (+0.011 to +0.258). Its behaviour moved toward the rule: it sends more calls to gpt-oss than to the weaker Lightning, which cost the same, and submits more batches. It still calls DeepSeek far less than the rule does, so most of the gap to 0.852 remains.
 
 ## How to reproduce
 

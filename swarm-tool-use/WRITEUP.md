@@ -10,7 +10,7 @@ The first training run did not improve the leader measurably, and the reasons ar
 
 - 36 steps of plain GRPO took the score from 0.417 to 0.451 (3 seeds each), a gain that is not significant.
 - A fixed rule with no learning, three problems to DeepSeek and one to gpt-oss, scores 0.852. The trained leader never found it: it kept sending most of its calls to the weakest worker, whose name and price give no hint of its accuracy.
-- A second run continued from the first with the fixed rule's episode placed in every training group, so the leader is shown the rule and can still beat it. After 10 more steps it scores 0.523, the best of the three, and it moved its calls toward the stronger workers. Its gain over the untrained model, +0.106 with a 95% interval from −0.045 to +0.246, is not yet significant on 22 batches.
+- A second run continued from the first with the fixed rule's episode placed in every training group, so the leader is shown the rule and can still beat it. After 13 more steps it scores 0.583 against 0.417 for the untrained leader, a gain of +0.167 per batch with a 95% interval from +0.045 to +0.280, and it moved its calls toward the stronger workers. The fixed rule's 0.852 is still well above it.
 
 ## A weaker leader, stronger workers
 
@@ -53,7 +53,7 @@ I chose the prices and the fixed rule from the accuracies above, which were meas
 
 - **Model.** `google/gemma-4-26B-A4B-it`, with Halo's Gemma 4 chat template at low reasoning effort. LoRA of rank 64 and alpha 128 on the attention projections (q, k, v, o).
 - **First run, plain GRPO.** Halo's environmental GRPO with the settings of its Gemma 4 recipe (`examples/grpo/environmental/gemma4/vllm/`): 8 episodes per batch, 4 batches per step, learning rate 5e-6 with cosine decay, the DAPO loss with no KL term. Each leader turn may think for up to 4,096 tokens and answer in up to 2,048, and an episode may write up to 32,768. The policy is served by vLLM on one GPU and trained on another, with the weights sent over NCCL after each step. It ran on Hugging Face Jobs with two RTX PRO 6000 GPUs and stopped at the jobs' 12-hour limit after 36 steps, about 19 minutes a step. Checkpoint 35, the last one saved, is the model I evaluate. I had planned to switch the helper terms off at step 20; the switch did not happen, so all 36 steps trained with both at 0.1.
-- **Second run, GRPO guided by the fixed rule.** After LUFFY (Yan et al., 2025, "Learning to Reason under Off-Policy Guidance"): in each group of 8 episodes on one batch, one sampled episode is replaced by the fixed rule playing the same batch, with real subagent calls and real grading (`swarm_tool_use/guidance.py`). The rule usually scores above the leader's own episodes, so it gets a positive advantage and pulls the leader toward its actions, while the sampled episodes can still find something better. Its turns carry no sampled token ids, so Halo re-tokenizes the episode from its messages and trains it with an importance ratio of 1. The run starts from checkpoint 35 with a fresh optimizer (`swarm_tool_use/warm_start.py`), at learning rate 1e-5, and uses Halo's per-sequence `grpo` loss, because under the token-mean DAPO loss the rule's turns of about 200 tokens would carry about 0.3% of the gradient. It ran on Modal, with the vLLM server and the trainer in one container on two H200s (`modal_train.py`), for 10 steps.
+- **Second run, GRPO guided by the fixed rule.** After LUFFY (Yan et al., 2025, "Learning to Reason under Off-Policy Guidance"): in each group of 8 episodes on one batch, one sampled episode is replaced by the fixed rule playing the same batch, with real subagent calls and real grading (`swarm_tool_use/guidance.py`). The rule usually scores above the leader's own episodes, so it gets a positive advantage and pulls the leader toward its actions, while the sampled episodes can still find something better. Its turns carry no sampled token ids, so Halo re-tokenizes the episode from its messages and trains it with an importance ratio of 1. The run starts from checkpoint 35 with a fresh optimizer (`swarm_tool_use/warm_start.py`), at learning rate 1e-5, and uses Halo's per-sequence `grpo` loss, because under the token-mean DAPO loss the rule's turns of about 200 tokens would carry about 0.3% of the gradient. It ran on Modal, with the vLLM server and the trainer in one container on two H200s (`modal_train.py`), for 13 steps: 10 steps, then 3 more from its checkpoint 10 with a fresh optimizer, stopped by the competition's deadline. Checkpoint 13, the last one, is the final model.
 - **Data.** Training batches come from DAPO-Math-17k (`open-r1/DAPO-Math-17k-Processed`, English): problems with integer answers, de-duplicated, with any problem that also appears in the evaluation set removed, shuffled into 2,000 batches of four. Evaluation batches come from MathArena's AIME 2025, AIME 2026, HMMT February 2025 and HMMT February 2026 sets: 88 integer-answer problems in 22 batches. `swarm-tool-use/build_data.py` builds both.
 
 ## Results
@@ -65,9 +65,10 @@ Each evaluation plays the 22 batches once with Halo's evaluation CLI (`scripts/e
 | Gemma 4 26B-A4B-it, untrained | 0.417 | 0.330, 0.318, 0.602 | 0.45 |
 | First run, checkpoint 35 | 0.451 | 0.409, 0.443, 0.500 | 0.50 |
 | Second run, guided, checkpoint 10 | 0.523 | 0.591, 0.523, 0.455 | 0.58 |
+| Second run, guided, checkpoint 13 (final) | 0.583 | 0.523, 0.591, 0.636 | 0.65 |
 | Fixed rule: 3 problems to DeepSeek, 1 to gpt-oss | 0.852 ± 0.036 (one run) | | 1.00 |
 
-Compared batch by batch and averaged over the seeds, checkpoint 35 beats the untrained model by 0.034, with a 95% bootstrap interval from −0.098 to 0.159: 10 batches improved, 6 got worse and 6 did not change. The guided checkpoint beats the untrained model by 0.106 (95% interval −0.045 to 0.246; 12 batches better, 8 worse, 2 equal) and checkpoint 35 by 0.072 (−0.076 to 0.223). None of these gains is significant at 95%.
+Compared batch by batch and averaged over the seeds, checkpoint 35 beats the untrained model by 0.034, with a 95% bootstrap interval from −0.098 to 0.159: 10 batches improved, 6 got worse and 6 did not change. At checkpoint 10 the guided leader beats the untrained model by 0.106 (95% interval −0.045 to 0.246) and checkpoint 35 by 0.072 (−0.076 to 0.223), neither significant. At checkpoint 13 it beats the untrained model by 0.167 (95% interval 0.045 to 0.280; 14 batches better, 6 worse, 2 equal) and checkpoint 35 by 0.133 (0.011 to 0.258), the first gains here that are significant at 95%.
 
 Where each leader sends its calls, per batch and averaged over the 3 seeds of the evaluation:
 
@@ -76,6 +77,7 @@ Where each leader sends its calls, per batch and averaged over the 3 seeds of th
 | Untrained | 2.5 | 0.4 | 1.2 | 0.8 |
 | First run, checkpoint 35 | 2.7 | 0.3 | 1.5 | 0.6 |
 | Second run, guided, checkpoint 10 | 2.0 | 0.4 | 2.3 | 0.6 |
+| Second run, guided, checkpoint 13 | 1.7 | 0.4 | 2.1 | 0.8 |
 | Fixed rule | 0 | 0 | 1 | 3 |
 
 The guided leader is the first to send more calls to gpt-oss than to Lightning, which cost the same, and it submits more often. It still sends DeepSeek well under one call per batch, where the rule sends three. Nebius's Lightning pool was overloaded during the guided model's evaluation: 74 of its calls failed, against 31 and 23 in the other two. The environment refunds such calls, but a leader that loses an answer has to call again or submit without it, so the failures likely cost the guided model a little.
