@@ -40,6 +40,8 @@ timeout 2400 bash -c "until curl -sf localhost:8000/health >/dev/null; do sleep 
 
 name=$(basename "$model")
 sandbox=()
-[[ -n "${SANDBOX:-}" ]] && sandbox=(--env_kwargs "{\"sandbox_backend\": \"$SANDBOX\"}")
+# Single-quoted inside, because halo_run hands the command to bash -lc as one string, which splits it again. The Modal
+# backend's options are emptied, since another backend refuses them.
+[[ -n "${SANDBOX:-}" ]] && sandbox=(--env_kwargs "'{\"sandbox_backend\":\"$SANDBOX\",\"sandbox_options\":{}}'")
 SEED="$seed" bash scripts/evaluate.sh http://localhost:8000/v1 "$served" "${sandbox[@]}" \
     --output_path "results/score-$name-seed$seed.json" --save_trajectories "results/score-$name-seed$seed-trajectories.jsonl"
