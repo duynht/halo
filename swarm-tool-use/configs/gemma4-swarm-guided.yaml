@@ -1,8 +1,10 @@
 # Reinforcement learning with off-policy guidance from the fixed rule (swarm_tool_use/guidance.py, after LUFFY): in
 # each group of 8 episodes, one sampled episode is replaced by the rule's episode on the same batch, played with real
-# subagent calls, so the policy is pulled toward the rule and can still beat it. Everything else is
-# configs/gemma4-swarm.yaml, from the untrained model, except the lines marked "guided run". Launch with
-# GUIDANCE=rule HOURS=4 scripts/train_hf.sh configs/gemma4-swarm-guided.yaml, which sets SWARM_GUIDANCE=rule.
+# subagent calls, so the policy is pulled toward the rule and can still beat it. The adapter starts from checkpoint 35
+# of the first run (configs/gemma4-swarm.yaml) with a fresh optimizer and schedule (swarm_tool_use/warm_start.py).
+# Everything else is configs/gemma4-swarm.yaml except the lines marked "guided run". Launch with
+#   GUIDANCE=rule INIT_ADAPTER=gemma4-swarm-seed0-3ce4d58b-1213-191018/checkpoint-35 HOURS=4 \
+#   scripts/train_hf.sh configs/gemma4-swarm-guided.yaml
 
 # Gemma 4 26B-A4B learns to lead a swarm of subagents from several providers on competition maths. One vLLM server
 # serves the policy and one GPU trains its LoRA; the subagents are fixed models behind their providers' APIs, so only

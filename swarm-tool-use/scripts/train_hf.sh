@@ -9,6 +9,7 @@
 #   DRY_RUN=1 scripts/train_hf.sh                         print both jobs, submit nothing
 #   RESUME=<run> scripts/train_hf.sh <config>             continue runs/<run> from its newest checkpoint
 #   GUIDANCE=rule scripts/train_hf.sh <config>            the fixed rule's episode in each group (swarm_tool_use/guidance.py)
+#   INIT_ADAPTER=<run>/checkpoint-<n> scripts/train_hf.sh <config>   start the adapter from a saved one, fresh optimizer
 #
 # GPU is rtx-pro-6000 by default, $2.75 an hour per job, or h200, $5 an hour. Each GPU type needs its own trainer image.
 #
@@ -74,6 +75,7 @@ server=(hf jobs run --flavor "$gpu" --timeout "${hours}h" --network-group "$grou
 trainer=(hf jobs run --flavor "$gpu" --timeout "${hours}h" --network-group "$group" "${secrets[@]}"
     -e "$nccl" -e DIST_NCCL_TIMEOUT_MINUTES=120 -e PYTHONPATH=/workspace/swarm-tool-use:/workspace
     -e HF_HOME=/tmp/hf -e TMPDIR=/tmp ${GUIDANCE:+-e SWARM_GUIDANCE=$GUIDANCE}
+    ${INIT_ADAPTER:+-e SWARM_INIT_ADAPTER=/outputs/$INIT_ADAPTER}
     -v "$bucket/code/$commit:/workspace:ro" -v "$bucket/runs:/outputs" "$trainer_image" -- bash -lc "$trainer_cmd")
 
 if [[ "${DRY_RUN:-0}" == 1 ]]; then
