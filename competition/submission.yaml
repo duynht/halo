@@ -23,23 +23,23 @@ schema: 1
 #   optimization    opt-<model>   make Halo train that model faster or with less memory
 #   post-training   ft-<model>    post-train that model with Halo so it gets better at something useful
 # The models: gpt-oss, gemma, mistral, inkling, nemotron, hf, meta.
-track: ""
+track: "ft-gemma"
 
 # Best-use tracks this project also enters, one per partner platform you used:
 #   modal, baseten, nebius (Token Factory), openrouter, firecrawl, lovable, white-circle
 # They aren't separate projects. Each is judged on its own.
-partner_tracks: []
+partner_tracks: [nebius, openrouter, modal]
 
 # One line naming what you did, for example "Fused MoE router removes two host syncs per layer".
-title: ""
+title: "Gemma 4 26B-A4B trained with Halo to orchestrate stronger models on competition maths"
 
 # What you changed, where, and why it is better. Anyone can read it once you push this file to your public fork.
-description: ""
+description: "A weaker model leads stronger ones: Gemma 4 26B-A4B routes batches of four competition maths problems to worker models at Nebius Token Factory and OpenRouter, two of which solve far more problems alone than it does, within a budget, and submits their answers. New environment swarm-tool-use/swarm_tool_use/environment.py on Halo's AsyncNativeToolUseEnvironment. Trained in two stages with Halo's environmental GRPO: 36 steps of plain GRPO, then 10 steps in which every group of 8 episodes holds one episode of a fixed rule played for real (off-policy guidance after LUFFY, swarm_tool_use/guidance.py). Nothing in halo/ changed."
 
 # The commit of whitecircle/halo's competition branch that your work starts from: 40 lowercase hex
 # characters. It has to be a Halo commit, not one of your own. setup.sh fills it in. Everything between it
 # and the submitted commit is your submission.
-base_commit: ""
+base_commit: "d18283633f241412d888c2d9a3c3858698be38bd"
 
 # ------------------------------------------------------------------------------------------------------------
 # 2. How we run it                                                                              (every track)
@@ -54,11 +54,11 @@ base_commit: ""
 # With a reference row, this is its `compare.py measure` command at one point, or the trainer's launch line of
 # an rl or weight-sync row (README, "Measuring an optimization").
 run:
-  command: ""       # ONE command that reproduces your result
-  config: ""        # path of the configuration it uses, if any
+  command: "bash swarm-tool-use/scripts/score.sh duynht/gemma-4-26b-a4b-swarm-orchestrator"       # ONE command that reproduces your result
+  config: "swarm-tool-use/configs/gemma4-swarm.yaml"        # path of the configuration it uses, if any
   gpus: 1           # GPUs it needs, 1 to 8, on one node
-  hardware: ""      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
-  minutes: null     # how long the command takes on that hardware
+  hardware: "H100"      # GPU type you measured on: H100 | H200 | B200 | B300 | RTX 6000 PRO. You are ranked per type.
+  minutes: 25     # how long the command takes on that hardware
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
@@ -68,18 +68,21 @@ run:
 # and the same data. With a reference row, python scripts/benchmarks/reference/compare.py run measures both,
 # and compare.py report prints the block for this section (README, "Measuring an optimization").
 result:
-  metric: ""        # what you measured, for example "tokens per second per GPU" or "task success"
-  unit: ""
-  baseline: null    # headline number WITHOUT your change (base commit, or the base model)
-  value: null       # the same WITH it
-  repeats: null     # how many times you measured each side. At least 3.
-  seed: null
-  conditions: ""    # anything else that fixes the measurement: batch size, context length, sampling settings
+  metric: "share of problems answered correctly"        # what you measured, for example "tokens per second per GPU" or "task success"
+  unit: "fraction of 88 problems in 22 batches"
+  baseline: 0.417    # headline number WITHOUT your change (base commit, or the base model)
+  value: 0.523       # the same WITH it
+  repeats: 3     # how many times you measured each side. At least 3.
+  seed: 0
+  conditions: "22 held-out batches of four AIME and HMMT 2025-2026 problems; the environment, worker pools, budget of 24, 8 turns and per-turn caps of configs/gemma4-swarm.yaml; temperature 1.0; seeds 0, 1 and 2"    # anything else that fixes the measurement: batch size, context length, sampling settings
   # Every point you measured, slowdowns included, and every point your category requires. A submission that
   # leaves one out isn't judged. For SFT step time the required points are sequence lengths 1k, 2k, 4k, 8k,
   # 16k and 32k, each at batch size 1 and at the largest batch that fits. Long-context work also needs 64k
   # and 128k.
-  points: []        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
+  points: 
+    - {label: "seed 0", baseline: 0.33, value: 0.591}
+    - {label: "seed 1", baseline: 0.318, value: 0.523}
+    - {label: "seed 2", baseline: 0.602, value: 0.455}        # - {label: "seq 4k, batch 1", baseline: 41200, value: 48900}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -102,15 +105,15 @@ optimization:
 # 5. Post-training tracks                                                                         (ft-* only)
 # ------------------------------------------------------------------------------------------------------------
 finetune:
-  checkpoint: ""        # HuggingFace repo with your checkpoint or adapter. Private while you work;
+  checkpoint: "duynht/gemma-4-26b-a4b-swarm-orchestrator"        # HuggingFace repo with your checkpoint or adapter. Private while you work;
                         # make it public for your final submission.
-  recipe: ""            # path of the Halo config you trained with
-  command: ""           # the training command you ran. Its seed goes in result.seed.
-  dataset: ""           # where your FULL training dataset is, on HuggingFace
-  dataset_code: ""      # path of the code that generated it
+  recipe: "swarm-tool-use/configs/gemma4-swarm-guided.yaml"            # path of the Halo config you trained with
+  command: "modal run --detach swarm-tool-use/modal_train.py --config configs/gemma4-swarm-guided.yaml --init-adapter /cache/adapters/checkpoint-35 --guidance rule"           # the training command you ran. Its seed goes in result.seed.
+  dataset: "duynht/swarm-math-batches"           # where your FULL training dataset is, on HuggingFace
+  dataset_code: "swarm-tool-use/build_data.py"      # path of the code that generated it
   generated_with: []    # models that generated the data, each as "<service>: <model>"
-  eval_command: ""      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
-  eval_data: ""         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
+  eval_command: "bash swarm-tool-use/scripts/score.sh base"      # ONE command that scores a model. We run it on the base model and on yours, 3 seeds.
+  eval_data: "duynht/swarm-math-batches"         # where your eval data is. Scores for the base model and yours go in result.baseline/.value
   post: ""              # FOR YOUR FINAL SUBMISSION: address of your post on X (https://x.com/<you>/status/<number>)
                         # about what you fine-tuned with Halo, with a link to your writeup
 
@@ -120,8 +123,8 @@ finetune:
 # Every platform you list must also be in the "Platforms used" section of your writeup: what ran where, how
 # much, and why. A platform you don't disclose there can't count toward its partner's track.
 partner:
-  used: ""          # which partner platforms you used, and for what
-  url: ""           # where to look at what you built, for example a demo
+  used: "Nebius Token Factory serves three of the four worker models (DeepSeek V4.1 Flash, gpt-oss-120b, Nemotron 3.5 Lightning) in training, evaluation and the fixed rule that guides the second training stage. OpenRouter serves the fourth worker, Gemma 4 26B-A4B. Modal runs the second training stage (vLLM policy server and Halo trainer in one container on two H200s) and the vLLM evaluation servers. See Platforms used in the writeup."          # which partner platforms you used, and for what
+  url: "https://huggingface.co/spaces/duynht/gemma-4-swarm-orchestrator"           # where to look at what you built, for example a demo
   video: ""
 
 # ------------------------------------------------------------------------------------------------------------
@@ -138,7 +141,7 @@ partner:
 #   - Before the cutoff, for the judged submission: publish your writeup (below), post on X for a
 #     post-training track (finetune.post), push your final code to your public fork, and make your HuggingFace
 #     model and datasets public. Push nothing after the cutoff, to GitHub or to HuggingFace.
-final_review: false
+final_review: true
 # TRAJECTORIES. Some tracks judge how you worked with coding agents and models. If you used agents and don't
 # submit your trajectories, you're not in those tracks. A submission without trajectories is still judged.
 # Trajectories are the session logs your agents saved while you worked, from your own harness too. Send only
@@ -149,17 +152,21 @@ final_review: false
 #      https://huggingface.co/ address here. An archive under 10 MB can be committed instead: list its path,
 #      for example trajectories.tar.gz.
 trajectories: []
-builds_on: []       # anyone else's published work you reused. You only get credit for what you add on top.
-writeup: ""         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
+builds_on: 
+  - "Kimi K2.5 technical report: Parallel-Agent RL's helper reward terms and Critical Steps metric (idea only)"
+  - "LUFFY, Yan et al. 2025, Learning to Reason under Off-Policy Guidance (idea only)"
+  - "Halo's Gemma 4 environmental GRPO recipe (training settings)"       # anyone else's published work you reused. You only get credit for what you add on top.
+writeup: "https://huggingface.co/spaces/duynht/gemma-4-swarm-orchestrator"         # address of your writeup on your HuggingFace Space or on Lovable, open to anyone
                     # without signing in. Required with final_review: true. Keep it online until results
                     # are out. Cover: what you did and why, method, results, how to
                     # reproduce, third-party materials, your team lead (Team lead: @your-github-handle), and
                     # a "Platforms used" section.
 artifacts: []       # paths with logs, traces or profiles
-agents: []          # coding agents used: - {name: "Claude Code", model: "..."}
-notes: ""           # free form: anything else the judges should know
-limitations: ""     # free form: where it does not help, what it costs, what you did not test
+agents: 
+  - {name: "Claude Code", model: "claude-opus-5-5"}          # coding agents used: - {name: "Claude Code", model: "..."}
+notes: "The eval command calls the worker models at Nebius Token Factory and OpenRouter, so it needs NEBIUS_API_KEY and OPENROUTER_API_KEY in .env. The first training stage ran with HOURS=12 bash swarm-tool-use/scripts/train_hf.sh (configs/gemma4-swarm.yaml, 36 steps); finetune.command is the second stage, which starts from its checkpoint 35. The reported numbers were measured against vLLM servers on Modal H100s with the same flags as score.sh."           # free form: anything else the judges should know
+limitations: "The gain of the final adapter over the base model (+0.106 per batch, 95% bootstrap interval -0.045 to +0.246) is not significant on 22 batches. A fixed rule (three problems to DeepSeek, one to gpt-oss) scores 0.852, far above every trained leader, and both the rule and the worker prices were chosen from accuracies measured on the evaluation problems. One training run per stage. Provider overload errors add noise to the evaluation. The evaluation needs paid API keys."     # free form: where it does not help, what it costs, what you did not test
 # Name the exact model you worked on as `model` under `extra`, by its Hub ID: submissions are compared on the same
 # model and GPU type. If you measured with a reference row, also name it as `reference_row`.
 # Every value under `extra` is a quoted string.
-extra: {}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
+extra: {model: "google/gemma-4-26B-A4B-it"}           # for example {model: "openai/gpt-oss-20b", reference_row: "gpt-oss-20b-sft-ep8"}
