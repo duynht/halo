@@ -76,8 +76,8 @@ rule is therefore tuned to the test set; it is a reference point for what the po
 
 ## Method
 
-- **Model.** `google/gemma-4-26B-A4B-it` at revision `4d7ae4984b7db7de8f8457170b3f1a419ee76d52`, with Halo's Gemma 4
-  chat template at low reasoning effort. LoRA of rank 64 and alpha 128 on the attention projections (q, k, v, o).
+- **Model.** `google/gemma-4-26B-A4B-it`, with Halo's Gemma 4 chat template at low reasoning effort. LoRA of rank 64 and
+  alpha 128 on the attention projections (q, k, v, o).
 - **First run, plain GRPO.** Halo's environmental GRPO with the settings of its Gemma 4 recipe
   (`examples/grpo/environmental/gemma4/vllm/`): 8 episodes per batch, 4 batches per step, learning rate 5e-6 with
   cosine decay, the DAPO loss with no KL term. Each leader turn may think for up to 4,096 tokens and answer in up to
@@ -145,10 +145,6 @@ During the first run, Halo evaluated the same 22 batches every 10 steps, with on
 - The trained leader of the first run is far below the fixed rule, and its gain over the untrained model is not
   significant.
 - The two helper terms were never switched off in the first run, so its last steps still trained on them.
-- `run_python` ran in Modal Sandboxes during the first run. Each sandbox reserved 4 CPUs and 8 GB and stayed alive
-  until 5 minutes after its last program, so with 32 episodes at once about 25 were held for the whole 12 hours: about
-  $78 of CPU and memory, much more than the GPUs of the evaluations. The second run runs `run_python` inside its
-  training container.
 - A provider answered 529 (overloaded) to some subagent calls, during training and much more in the evaluations of
   the untrained model. The environment refunds a call that fails at the provider and counts it as
   `swarm/failed_calls`; these failures add noise to the scores above.
@@ -178,7 +174,7 @@ local GPU and was not run end to end.
 
 ## Third-party models and data
 
-- `google/gemma-4-26B-A4B-it`, revision `4d7ae4984b7db7de8f8457170b3f1a419ee76d52`, Apache 2.0: the trained model,
+- `google/gemma-4-26B-A4B-it`, Apache 2.0: the trained model,
   and one subagent pool through OpenRouter.
 - Subagents through their providers' APIs: `nvidia/Nemotron-3_5-Lightning`, `openai/gpt-oss-120b` and
   `deepseek-ai/DeepSeek-V4.1-Flash-1017` on Nebius Token Factory.
@@ -189,10 +185,10 @@ local GPU and was not run end to end.
 
 ## Platforms used
 
-- **Hugging Face Jobs**: the first training run, a vLLM policy server and a trainer, each on one RTX PRO 6000, for 12
-  hours, about $66.
-- **Modal**: the second training run on two H200s; the vLLM servers on H100s for the evaluations; and `run_python`'s
-  sandboxes in the first run. COST_MODAL.
-- **Nebius Token Factory**: three of the four subagent pools, in training, in the evaluations and in the fixed-rule
-  baseline, and the fixed rule's episodes in the second run. COST_NEBIUS.
-- **OpenRouter**: the Gemma 4 subagent pool, in training and the evaluations, about $13.
+- **Nebius Token Factory** serves three of the four workers (DeepSeek V4.1 Flash, gpt-oss-120b and Nemotron 3.5
+  Lightning) in training, in the evaluations and in the fixed rule, including the rule's episodes that guide the second
+  run.
+- **OpenRouter** serves the fourth worker, Gemma 4 26B-A4B, the leader's own model.
+- **Modal** runs the second training run, with the vLLM policy server and the trainer in one container on two H200s;
+  the vLLM servers that score each model in the evaluations; and `run_python` during the first run.
+- **Hugging Face Jobs** ran the first training run: a vLLM policy server and a trainer, each on one RTX PRO 6000.
