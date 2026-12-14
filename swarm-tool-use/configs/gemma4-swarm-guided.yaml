@@ -3,8 +3,8 @@
 # subagent calls, so the policy is pulled toward the rule and can still beat it. The adapter starts from checkpoint 35
 # of the first run (configs/gemma4-swarm.yaml) with a fresh optimizer and schedule (swarm_tool_use/warm_start.py).
 # Everything else is configs/gemma4-swarm.yaml except the lines marked "guided run". Launch with
-#   GUIDANCE=rule INIT_ADAPTER=gemma4-swarm-seed0-3ce4d58b-1213-191018/checkpoint-35 HOURS=4 \
-#   scripts/train_hf.sh configs/gemma4-swarm-guided.yaml
+#   modal run --detach modal_train.py --config configs/gemma4-swarm-guided.yaml \
+#       --init-adapter /cache/adapters/checkpoint-35 --guidance rule
 
 # Gemma 4 26B-A4B learns to lead a swarm of subagents from several providers on competition maths. One vLLM server
 # serves the policy and one GPU trains its LoRA; the subagents are fixed models behind their providers' APIs, so only
@@ -47,8 +47,9 @@ environment_kwargs:
   # run_python in a Modal Sandbox (Halo's modal backend), 4 runs an episode, for checking answers by computation.
   # The runs cost nothing from the budget. The trainer needs MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
   python_runs: 4
-  sandbox_backend: modal
-  sandbox_options: {app_name: swarm-tool-use-sandbox}
+  # guided run: in the training container on Modal (modal_train.py), which isolates it; the first run's Modal
+  # Sandboxes cost about $78 of CPU and memory in 12 hours.
+  sandbox_backend: local
   # Each pool's cost is what one call cost on the evaluation batches (scripts/baseline.sh single, 2026-12-13):
   # tokens per call times the provider's price per output token, in units of $0.001, rounded. Accuracy per call on
   # those batches: DeepSeek 0.909, gpt-oss 0.784, Gemma 4 0.568, Lightning 0.432. Qwen3.8-27B on Nebius cost
