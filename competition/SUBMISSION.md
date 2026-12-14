@@ -24,15 +24,15 @@ The score is the mean share of problems answered correctly on 22 held-out batche
 
 - Gemma 4 26B-A4B-it, untrained: 0.417 (0.330, 0.318, 0.602).
 - After the first stage, checkpoint 35: 0.451 (0.409, 0.443, 0.500).
-- After the second stage, checkpoint 10: GUIDED_MEAN (GUIDED_SEEDS).
+- After the second stage, checkpoint 10: 0.523 (0.591, 0.523, 0.455).
 - The fixed rule, three problems to DeepSeek and one to gpt-oss: 0.852, one run.
 
-GUIDED_VERDICT
+The second stage gives the best leader: +0.106 over the untrained model per batch, with a 95% bootstrap interval from −0.045 to +0.246, so the gain is not yet significant on 22 batches. Its behaviour moved toward the rule: it sends more calls to gpt-oss than to the weaker Lightning, which cost the same, and submits more batches. It still calls DeepSeek far less than the rule does, so most of the gap to 0.852 remains.
 
 ## How to reproduce
 
 ```bash
-bash swarm-tool-use/scripts/score.sh base   # the untrained model; the trained adapter: score.sh duynht/MODEL_REPO
+bash swarm-tool-use/scripts/score.sh base   # the untrained model; the trained adapter: score.sh duynht/gemma-4-26b-a4b-swarm-orchestrator
 ```
 
 It needs one GPU, Docker with Halo's 1.3.0 vLLM image, `NEBIUS_API_KEY` and `OPENROUTER_API_KEY` in `.env`, and a Modal login or `SANDBOX=bubblewrap`. One seed takes about 25 minutes; `SEED=1` and `SEED=2` give the others. Training: `HOURS=12 bash swarm-tool-use/scripts/train_hf.sh` for the first stage, then `modal run --detach swarm-tool-use/modal_train.py --config configs/gemma4-swarm-guided.yaml --init-adapter /cache/adapters/checkpoint-35 --guidance rule` for the second.

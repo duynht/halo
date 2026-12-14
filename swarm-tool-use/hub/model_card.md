@@ -24,11 +24,11 @@ On 22 held-out batches of AIME and HMMT 2025 and 2026 problems (mean of 3 seeds)
 
 - untrained: 0.417
 - after the first run: 0.451
-- this adapter, after the second run: GUIDED_MEAN
+- this adapter, after the second run: 0.523 (+0.106 over the untrained model, 95% interval −0.045 to +0.246, so not yet significant)
 - the fixed rule itself: 0.852 (one run)
 
-Serve it with vLLM and the chat template and flags in the code: `--enable-lora --max-lora-rank 64 --lora-modules swarm=duynht/MODEL_REPO --tool-call-parser gemma4 --reasoning-parser gemma4`. It only makes sense inside the swarm environment, with its system prompt and tools.
+Serve it with vLLM and the chat template and flags in the code: `--enable-lora --max-lora-rank 64 --lora-modules swarm=duynht/gemma-4-26b-a4b-swarm-orchestrator --tool-call-parser gemma4 --reasoning-parser gemma4`. It only makes sense inside the swarm environment, with its system prompt and tools.
 
 - Code: https://github.com/duynht/halo/tree/swarm-tool-use/swarm-tool-use
-- Writeup: WRITEUP_URL
+- Writeup: https://huggingface.co/spaces/duynht/gemma-4-swarm-orchestrator
 - Training data: https://huggingface.co/datasets/duynht/swarm-math-batches

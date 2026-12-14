@@ -25,4 +25,4 @@ Each row is one episode of the swarm environment: `prompt` names the batch and `
 The test split carries MathArena's CC BY-NC-SA 4.0 licence, and so does this dataset as a whole. `build_data.py` in the code builds both splits from the public sources with seed 0.
 
 - Code: https://github.com/duynht/halo/tree/swarm-tool-use/swarm-tool-use
-- Writeup: WRITEUP_URL
+- Writeup: https://huggingface.co/spaces/duynht/gemma-4-swarm-orchestrator
