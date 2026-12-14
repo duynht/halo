@@ -1,45 +1,58 @@
 # Submission
 
-<!-- One page at most. This file says in words what submission.yaml says in fields, so keep the two in step:
-update this file in the same commit as the manifest, and state no number here that the manifest does not hold. -->
-
 ## Track
 
-- Track: <!-- for example opt-gemma or ft-gpt-oss -->
-- Model: <!-- its Hub ID, for example openai/gpt-oss-20b: the same value as extra.model in submission.yaml -->
-- Category (optimization tracks): <!-- data-processing | tokenization | sft-step-time | async-rl | weight-sync | other -->
-- Reference row (optimization tracks): <!-- the row ID, the same value as extra.reference_row in submission.yaml -->
-- Best-use tracks: <!-- modal, baseten, nebius, openrouter, firecrawl, lovable, white-circle, or none -->
-- Team lead: <!-- @github-handle -->
-- Branch of the public fork that holds the final code: <!-- for example work -->
+- Track: ft-gemma
+- Model: google/gemma-4-26B-A4B-it
+- Category (optimization tracks): not an optimization track
+- Reference row (optimization tracks): none
+- Best-use tracks: nebius, openrouter, modal
+- Team lead: @duynht
+- Branch of the public fork that holds the final code: swarm-tool-use
 
 ## What changed and why
 
-<!-- Three to six sentences: what you changed, where in Halo, and why it is better. -->
+I post-trained Gemma 4 26B-A4B with Halo's environmental GRPO to lead a swarm of subagents on competition maths,
+following the Parallel-Agent RL of Kimi K2.5: only the orchestrator trains, and the subagents are fixed models behind
+their providers' APIs. The new environment, `swarm-tool-use/swarm_tool_use/environment.py`, builds on Halo's
+`AsyncNativeToolUseEnvironment`. The orchestrator gets four problems and 24 budget units, sends problems to four pools
+at Nebius Token Factory and OpenRouter with `solve`, checks answers with `run_python` in a Modal Sandbox, and ends with
+`submit`. The reward is the share of problems right plus Kimi's two helper terms at 0.1. Nothing in `halo/` changed.
 
 ## Result
 
-<!-- The headline number without and with your change, the unit, and the conditions that fix it: GPU type and
-count, model, sequence length, batch size, seed, repeats. Then one line per measured point, slowdowns included. -->
+The score is the mean share of problems answered correctly on 22 held-out batches of four AIME and HMMT 2025 and
+2026 problems, under the training config's environment, budget, turn limit and caps.
+
+- Gemma 4 26B-A4B-it: RESULT_BASE, mean of seeds 0, 1 and 2 (RESULT_BASE_SEEDS).
+- Trained, checkpoint 35: RESULT_TRAINED, mean of seeds 0, 1 and 2 (RESULT_TRAINED_SEEDS).
+- A fixed rule, three problems to DeepSeek V4.1 Flash and one to gpt-oss-120b: 0.852, one run. The trained model does
+  not reach it.
+
+Training ran one seed for 36 steps of 32 episodes on two RTX PRO 6000 GPUs; the evaluations served the model with
+vLLM on Modal H100s.
 
 ## How to reproduce
 
 ```bash
-# the one command from run.command in submission.yaml
+bash swarm-tool-use/scripts/score.sh base   # the untrained model; the trained adapter: score.sh duynht/MODEL_REPO
 ```
 
-<!-- GPUs it needs, the GPU type you measured on, and how many minutes it takes. -->
+It needs one GPU, Docker with Halo's 1.3.0 vLLM image, `NEBIUS_API_KEY` and `OPENROUTER_API_KEY` in `.env`, and a
+Modal login or `SANDBOX=bubblewrap`. One seed takes about 25 minutes; `SEED=1` and `SEED=2` give the others. Training:
+`HOURS=12 bash swarm-tool-use/scripts/train_hf.sh`.
 
 ## What it builds on
 
-<!-- Anyone else's published work you reused, with links, or "nothing". The same entries as builds_on. -->
+The Kimi K2.5 technical report's Parallel-Agent RL, for the reward's helper terms and the Critical Steps metric (no
+code reused), and Halo's Gemma 4 environmental GRPO recipe for the training settings.
 
 ## Limits
 
-<!-- Where it does not help, what it costs, what you did not test. -->
+The trained orchestrator scores far below the fixed rule; most of its gain comes from submitting before it runs out of
+tokens. One training run, one seed. The helper terms were never switched off as planned, because the run stopped at
+the 12-hour job limit. The evaluation needs paid API keys for the subagent pools.
 
 ## Acknowledgment
 
-<!-- Filled once per participant, after reading the Competition Terms and the README of this branch. -->
-
-- Rules read and accepted by: <!-- @github-handle, YYYY-MM-DD -->
+- Rules read and accepted by: @duynht, 2026-12-13
