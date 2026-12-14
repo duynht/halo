@@ -1,0 +1,161 @@
+# Reinforcement learning with off-policy guidance from the fixed rule (swarm_tool_use/guidance.py, after LUFFY): in
+# each group of 8 episodes, one sampled episode is replaced by the rule's episode on the same batch, played with real
+# subagent calls, so the policy is pulled toward the rule and can still beat it. Everything else is
+# configs/gemma4-swarm.yaml, from the untrained model, except the lines marked "guided run". Launch with
+# GUIDANCE=rule HOURS=4 scripts/train_hf.sh configs/gemma4-swarm-guided.yaml, which sets SWARM_GUIDANCE=rule.
+
+# Gemma 4 26B-A4B learns to lead a swarm of subagents from several providers on competition maths. One vLLM server
+# serves the policy and one GPU trains its LoRA; the subagents are fixed models behind their providers' APIs, so only
+# the orchestrator trains. The training settings follow Halo's Gemma 4 recipe for environmental GRPO with LoRA
+# (examples/grpo/environmental/gemma4/vllm/gemma4-26b-a4b-code-contests-lora-ep1.yaml), cut to one trainer.
+#
+# Serve with the vLLM image: --tool-call-parser gemma4 --reasoning-parser gemma4 --moe-backend triton and the
+# chat template below (scripts/_common.sh builds the command).
+
+# --- Model ---
+model_name_or_path: google/gemma-4-26B-A4B-it
+model_revision: 4d7ae4984b7db7de8f8457170b3f1a419ee76d52   # the Hub revision of 2026-12-13
+chat_template: /workspace/jinja-templates/gemma4/gemma4-reasoning-effort.jinja  # the server renders with the same file
+force_chat_template: true
+attn_implementation: sdpa  # the only backend for Gemma 4's head size of 512
+
+# --- LoRA (rank 64, attention projections, as in the recipe) ---
+use_peft: true
+lora_r: 64
+lora_alpha: 128
+lora_target_modules: [q_proj, k_proj, v_proj, o_proj]
+
+# --- Environment ---
+environment_type: swarm_math
+max_turns: 8
+rewards:
+  - source: environment
+environment_kwargs:
+  # The orchestrator's own thinking, stated in its system turn by the template. At medium the untrained model
+  # thought through the problems itself and ran out of tokens before submitting, in both of 2 test batches.
+  reasoning_effort: low
+  writing_limit: 32768       # told to the orchestrator; the same as rollout_max_episode_tokens below
+  budget: 24                 # units an episode may spend; a unit is about $0.001
+  spend_cost: 0.0            # charged per unit spent, against 1 for a batch all correct
+  # Kimi K2.5's helper terms, against a score of 1 for a batch all correct. The paper anneals both to 0; Halo gives
+  # an environment no training step, so this run sets them to 0 in two stages: these values for steps 1 to 20,
+  # then a resume from checkpoint-20 under configs/gemma4-swarm-stage2.yaml, which sets both to 0.
+  parallel_weight: 0.1       # times the share of solve calls made beside another in the same turn
+  finish_weight: 0.1         # times the share of solve calls that returned a final answer
+  # run_python in a Modal Sandbox (Halo's modal backend), 4 runs an episode, for checking answers by computation.
+  # The runs cost nothing from the budget. The trainer needs MODAL_TOKEN_ID and MODAL_TOKEN_SECRET.
+  python_runs: 4
+  sandbox_backend: modal
+  sandbox_options: {app_name: swarm-tool-use-sandbox}
+  # Each pool's cost is what one call cost on the evaluation batches (scripts/baseline.sh single, 2026-12-13):
+  # tokens per call times the provider's price per output token, in units of $0.001, rounded. Accuracy per call on
+  # those batches: DeepSeek 0.909, gpt-oss 0.784, Gemma 4 0.568, Lightning 0.432. Qwen3.8-27B on Nebius cost
+  # $0.033 a call for 0.545, worse than gpt-oss at ten times its price, and is left out.
+  subagents:
+    - name: nebius-lightning
+      about: NVIDIA Nemotron 3.5 Lightning on Nebius Token Factory
+      base_url: https://api.tokenfactory.nebius.com/v1/
+      model: nvidia/Nemotron-3_5-Lightning
+      api_key_env: NEBIUS_API_KEY
+      max_tokens: 16384
+      cost: 3
+    - name: openrouter-gemma
+      about: Gemma 4 26B-A4B on OpenRouter, the same model as you
+      base_url: https://openrouter.ai/api/v1
+      model: google/gemma-4-26b-a4b-it
+      api_key_env: OPENROUTER_API_KEY
+      extra_body: {reasoning: {effort: medium}}
+      max_tokens: 16384
+      cost: 3
+    - name: nebius-gpt-oss
+      about: OpenAI gpt-oss-120b on Nebius Token Factory
+      base_url: https://api.tokenfactory.nebius.com/v1/
+      model: openai/gpt-oss-120b
+      api_key_env: NEBIUS_API_KEY
+      extra_body: {reasoning_effort: medium}
+      max_tokens: 16384
+      cost: 3
+    - name: nebius-deepseek
+      about: DeepSeek V4.1 Flash on Nebius Token Factory
+      base_url: https://api.tokenfactory.nebius.com/v1/
+      model: deepseek-ai/DeepSeek-V4.1-Flash-1017
+      api_key_env: NEBIUS_API_KEY
+      max_tokens: 16384
+      cost: 7
+
+dataset: /workspace/swarm-tool-use/data/swarm   # scripts/build_data.sh: train, and test for the eval rounds
+context_fields: [problems]
+max_prompt_length: null
+
+# --- Rollout server ---
+rollout_server_url: "http://localhost:8000"
+rollout_backend: vllm
+rollout_actor_budget: 32
+max_concurrent_rollouts: 32
+rollout_connection_timeout: 2400.0   # the server downloads and loads the model first
+request_timeout: 600.0               # one orchestrator turn
+max_retries: 1
+episode_timeout: 2700                # a whole episode, the subagents' calls included
+rollout_temperature: 1.0
+rollout_top_p: 1.0
+rollout_max_tokens: 8192             # one orchestrator turn, its thinking included
+# The engine closes a turn's thinking at 4,096 tokens and leaves 2,048 for its tool calls. Without a cap the untrained
+# model, served on OpenRouter, thought for whole turns and never called a tool in 1 of 2 test batches.
+rollout_max_thinking_tokens: 4096
+rollout_max_answer_tokens: 2048
+rollout_max_episode_tokens: 32768
+rollout_reasoning_end_token: "<channel|>"   # Gemma 4's end of thinking, which vLLM's thinking budget forces
+
+enable_prefetch: true   # the next step's rollouts run during this step's update, as in the recipe
+
+# --- GRPO objective, KL-free with the recipe's importance-sampling bands ---
+num_generations: 8
+use_chunked_grpo_logprobs: true   # Gemma 4's vocabulary of about 262,000 tokens
+# guided run: the mean over each row's tokens, then over rows, so the rule's turns of about 200 tokens weigh as
+# much as a sampled turn; under dapo's token mean they would carry about 0.3% of the gradient.
+loss_type: grpo
+beta: 0.0
+num_iterations: 1
+epsilon: 0.2
+isr_geo_band_min: 0.95
+isr_geo_band_max: 1.05
+isr_veto_min: 1.0e-4
+isr_opsm_delta: 0.05
+skip_update_masked_frac: 0.4
+scale_rewards: batch
+scale_rewards_std_floor: 0.2
+drop_degenerate_groups: true
+top_entropy_quantile: 1.0
+mask_truncated_completions: false
+
+# --- Training ---
+per_device_train_batch_size: 1
+per_device_eval_batch_size: 1
+gradient_accumulation_steps: 32   # 32 episodes per training step: 4 batches, each played 8 times
+# 40 steps fit before the competition's cutoff: the untrained model's 22 test episodes took about 20 minutes.
+max_steps: 10                     # guided run: what fits before the competition's cutoff
+learning_rate: 1.0e-05            # guided run: twice the first run's, for 10 steps
+lr_scheduler_type: cosine
+warmup_steps: 1                   # guided run
+moe_balancing: none               # Gemma 4 has no load-balancing path
+gradient_checkpointing: true
+gradient_checkpointing_kwargs:
+  use_reentrant: true             # a MoE runs reentrant checkpointing
+fp32_grad_reduce: true
+bf16: true
+
+# --- Eval: the 22 test batches in one round, at step 0 (the untrained orchestrator) and every 10 steps ---
+eval_strategy: "no"               # guided run: scored after training, on Modal
+eval_on_start: false
+num_generations_eval: 1
+eval_rollout_batch_size: 22
+dataloader_drop_last: false
+
+# --- Output ---
+output_dir: /outputs/gemma4-swarm-guided
+save_steps: 2                     # guided run
+save_total_limit: 3
+logging_steps: 1
+logging_first_step: true
+report_to: none
+seed: 0
