@@ -1,27 +1,54 @@
-# Gemma 4 leading a swarm of stronger subagents
+# A weaker model orchestrating stronger models
 
 Team lead: @duynht
 
-Most multi-agent setups put the strongest model in charge and hand the work to cheaper helpers. This project turns
-that around. Gemma 4 26B-A4B, a mixture-of-experts model with about 4 billion parameters active per token, leads a
-swarm of subagents that are better at the task than it is. Alone, Gemma 4 answers 57% of the evaluation problems.
-Two of its workers do better: DeepSeek V4.1 Flash answers 91% and gpt-oss-120b 78%. The leader's job is therefore not
-to solve the problems. It has to decide which worker gets which problem, spend a fixed budget, and hand in the answers
-before it runs out of turns.
+This project trains a weak model to lead strong ones. The leader is Gemma 4 26B-A4B, a mixture-of-experts model with
+about 4 billion parameters active per token. Its workers are models that solve the task better than it does:
+DeepSeek V4.1 Flash and gpt-oss-120b. The usual multi-agent setup is the other way round, with the strongest model in
+charge and cheaper models doing the work. Here the leader cannot do the work as well as its workers, and the question
+is whether reinforcement learning can teach it to manage them anyway.
 
-I post-trained the leader with Halo's environmental GRPO. It gets a batch of four competition maths problems and a
-budget, sends problems to subagents from four pools at three providers, can check answers with Python, and hands in one
-answer per problem. Only the leader trains; the subagents are fixed models behind their providers' APIs, as in the
-Parallel-Agent RL of the Kimi K2.5 report. The evaluation set is 22 held-out batches of AIME and HMMT problems from
-2025 and 2026.
+I post-trained the leader with Halo's environmental GRPO on competition maths. Only the leader trains; the workers are
+fixed models behind their providers' APIs, as the subagents are in the Parallel-Agent RL of the Kimi K2.5 report. The
+evaluation set is 22 held-out batches of four AIME and HMMT problems from 2025 and 2026.
 
 The first training run did not improve the leader measurably, and the reasons are what this writeup is about:
 
 - 36 steps of plain GRPO took the score from 0.417 to 0.451 (3 seeds each), a gain that is not significant.
 - A fixed rule with no learning, three problems to DeepSeek and one to gpt-oss, scores 0.852. The trained leader never
-  found it: it kept sending most of its calls to the weakest pool, whose name and price give no hint of its accuracy.
+  found it: it kept sending most of its calls to the weakest worker, whose name and price give no hint of its accuracy.
 - A second run continued from the first with the fixed rule's episode placed in every training group, so the leader is
   shown the rule and can still beat it. GUIDED_SUMMARY
+
+## A weaker leader, stronger workers
+
+Each model below answered all 88 evaluation problems on its own, one call per problem (one run, 16,384-token cap):
+
+| Role | Model | Pool name the leader uses | Accuracy alone | Price a call, in budget units |
+|---|---|---|---|---|
+| Leader, trained | `google/gemma-4-26B-A4B-it`, low reasoning | | see the worker below | |
+| Worker | `deepseek-ai/DeepSeek-V4.1-Flash-1017` on Nebius Token Factory | nebius-deepseek | 0.909 | 7 |
+| Worker | `openai/gpt-oss-120b` on Nebius Token Factory, medium reasoning | nebius-gpt-oss | 0.784 | 3 |
+| Worker | `google/gemma-4-26b-a4b-it` on OpenRouter, medium reasoning: the leader's own model | openrouter-gemma | 0.568 | 3 |
+| Worker | `nvidia/Nemotron-3_5-Lightning` on Nebius Token Factory | nebius-lightning | 0.432 | 3 |
+
+Two of the four workers are clearly stronger than the leader, one is the leader's own model, and one is weaker. This
+changes what leading means:
+
+- The leader does not solve. Its own attempt would be right 57% of the time, so its value lies in sending each problem
+  to a worker that is right more often.
+- It cannot check the workers by redoing their work. A strong leader could re-solve a problem and catch a wrong answer;
+  this one would be wrong more often than the worker it checks. What it can see is each worker's name, model and
+  price, the answer that comes back, how many tokens the worker wrote, and whether two workers agree. It can also run
+  4 short Python programs per batch. It is never told whether an answer was right, so it can learn which workers to
+  trust only from the reward at the end of the episode.
+- It cannot call the strongest worker every time. DeepSeek costs 7 units and the budget is 24 per batch of four,
+  so at most three problems can go to DeepSeek and the rest must go to weaker workers. The leader has to decide which.
+- It has to finish. A batch scores only if the leader submits by its last turn, and its own thinking counts against a
+  writing limit. A weak leader that tries to work the problems out itself runs out of room before it submits.
+
+The fixed rule shows what the workers can reach when these decisions are made well: 0.852, against 0.417 for the
+untrained leader. The gap between the two is what the weak leader loses here.
 
 ## The task
 
@@ -33,19 +60,10 @@ Each episode is one batch of four problems with integer answers. The leader has 
 | `run_python(code)` | Runs a program and returns what it prints, 4 times per batch. |
 | `submit(answers)` | Hands in one answer per problem and ends the episode. |
 
-The pools, with their price per call in budget units and their accuracy when each answers all 88 evaluation problems
-alone (one run, 16,384-token cap). The leader is told each pool's name, model and price, but not its accuracy.
-
-| Pool | Provider | Model | Units a call | Accuracy alone |
-|---|---|---|---|---|
-| nebius-lightning | Nebius Token Factory | `nvidia/Nemotron-3_5-Lightning` | 3 | 0.432 |
-| openrouter-gemma | OpenRouter | `google/gemma-4-26b-a4b-it`, medium reasoning | 3 | 0.568 |
-| nebius-gpt-oss | Nebius Token Factory | `openai/gpt-oss-120b`, medium reasoning | 3 | 0.784 |
-| nebius-deepseek | Nebius Token Factory | `deepseek-ai/DeepSeek-V4.1-Flash-1017` | 7 | 0.909 |
-
-The budget is 24 units a batch and the leader has 8 turns. The system prompt states the pools, their prices, the
-budget, the turn limit and a limit of about 32,768 tokens on the leader's own writing. A batch that is not submitted by
-the last turn scores 0.
+The workers are the four pools of the table above. The leader is told each pool's name, model and price, but not its
+accuracy. The budget is 24 units a batch and the leader has 8 turns. The system prompt states the pools, their prices,
+the budget, the turn limit and a limit of about 32,768 tokens on the leader's own writing. A batch that is not submitted
+by the last turn scores 0.
 
 The reward is the share of the four problems answered correctly, plus two helper terms from Kimi K2.5: 0.1 times the
 share of `solve` calls that ran beside another call in the same turn, so that the leader does not fall back to working
