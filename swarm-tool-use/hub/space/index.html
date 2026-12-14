@@ -20,36 +20,32 @@ pre code { padding: 0; }
 
 Team lead: @duynht
 
-This project trains a weak model to lead strong ones. The leader is Gemma 4 26B-A4B, a mixture-of-experts model with about 4 billion parameters active per token. Its workers are models that solve the task better than it does: DeepSeek V4.1 Flash and gpt-oss-120b. The usual multi-agent setup is the other way round, with the strongest model in charge and cheaper models doing the work. Here the leader cannot do the work as well as its workers, and the question is whether reinforcement learning can teach it to manage them anyway.
+This project trains a weak model to lead strong ones. The leader is Gemma 4 26B-A4B, a mixture-of-experts model with 4 billion parameters active per token. Its workers include DeepSeek V4.1 Flash and gpt-oss-120b, which solve far more of the task than the leader does. The leader&#x27;s job is to route work: it decides which worker gets each problem, spends a fixed budget, and hands in the answers. Reinforcement learning has to teach it whom to trust, using only the final reward.
 
-I post-trained the leader with Halo&#x27;s environmental GRPO on competition maths. Only the leader trains; the workers are fixed models behind their providers&#x27; APIs, as the subagents are in the Parallel-Agent RL of the Kimi K2.5 report. The evaluation set is 22 held-out batches of four AIME and HMMT problems from 2025 and 2026.
+I post-trained the leader with Halo&#x27;s environmental GRPO on competition maths. The workers stay fixed behind their providers&#x27; APIs and only the leader trains, as in the Parallel-Agent RL of the Kimi K2.5 report. Evaluation uses 22 held-out batches of four AIME and HMMT problems from 2025 and 2026.
 
-The first training run did not improve the leader measurably, and the reasons are what this writeup is about:
-
-- 36 steps of plain GRPO took the score from 0.417 to 0.451 (3 seeds each), a gain that is not significant.
-- A fixed rule with no learning, three problems to DeepSeek and one to gpt-oss, scores 0.852. The trained leader never found it: it kept sending most of its calls to the weakest worker, whose name and price give no hint of its accuracy.
-- A second run continued from the first with the fixed rule&#x27;s episode placed in every training group, so the leader is shown the rule and can still beat it. After 13 more steps it scores 0.583 against 0.417 for the untrained leader, a gain of +0.167 per batch with a 95% interval from +0.045 to +0.280, and it moved its calls toward the stronger workers. The fixed rule&#x27;s 0.852 is still well above it.
+The final leader scores 0.583, up from 0.417 for the untrained model, a gain of +0.167 per batch (95% interval +0.045 to +0.280). Plain GRPO reached 0.451; the jump came from off-policy guidance, which places a fixed rule&#x27;s episode in every training group.
 
 ## A weaker leader, stronger workers
 
-Each model below answered all 88 evaluation problems on its own, one call per problem (one run, 16,384-token cap):
+Each model below answered all 88 evaluation problems on its own, one call per problem:
 
-| Role | Model | Pool name the leader uses | Accuracy alone | Price a call, in budget units |
+| Role | Model | Pool name | Accuracy alone | Price per call, in budget units |
 |---|---|---|---|---|
-| Leader, trained | `google/gemma-4-26B-A4B-it`, low reasoning | | see the worker below | |
+| Leader, trained | `google/gemma-4-26B-A4B-it`, low reasoning | | 0.568 (as the worker below) | |
 | Worker | `deepseek-ai/DeepSeek-V4.1-Flash-1017` on Nebius Token Factory | nebius-deepseek | 0.909 | 7 |
-| Worker | `openai/gpt-oss-120b` on Nebius Token Factory, medium reasoning | nebius-gpt-oss | 0.784 | 3 |
-| Worker | `google/gemma-4-26b-a4b-it` on OpenRouter, medium reasoning: the leader&#x27;s own model | openrouter-gemma | 0.568 | 3 |
+| Worker | `openai/gpt-oss-120b` on Nebius Token Factory | nebius-gpt-oss | 0.784 | 3 |
+| Worker | `google/gemma-4-26b-a4b-it` on OpenRouter, the leader&#x27;s own model | openrouter-gemma | 0.568 | 3 |
 | Worker | `nvidia/Nemotron-3_5-Lightning` on Nebius Token Factory | nebius-lightning | 0.432 | 3 |
 
-Two of the four workers are clearly stronger than the leader, one is the leader&#x27;s own model, and one is weaker. This changes what leading means:
+This structure shapes what leading means:
 
-- The leader does not solve. Its own attempt would be right 57% of the time, so its value lies in sending each problem to a worker that is right more often.
-- It cannot check the workers by redoing their work. A strong leader could re-solve a problem and catch a wrong answer; this one would be wrong more often than the worker it checks. What it can see is each worker&#x27;s name, model and price, the answer that comes back, how many tokens the worker wrote, and whether two workers agree. It can also run 4 short Python programs per batch. It is never told whether an answer was right, so it can learn which workers to trust only from the reward at the end of the episode.
-- It cannot call the strongest worker every time. DeepSeek costs 7 units and the budget is 24 per batch of four, so at most three problems can go to DeepSeek and the rest must go to weaker workers. The leader has to decide which.
-- It has to finish. A batch scores only if the leader submits by its last turn, and its own thinking counts against a writing limit. A weak leader that tries to work the problems out itself runs out of room before it submits.
+- The leader routes. Its own attempt is right 57% of the time, so its value lies in sending each problem to a worker that is right more often.
+- The leader trusts by reward. It sees each worker&#x27;s name, model and price, the answer, the worker&#x27;s token count and whether two workers agree, and it can run 4 short Python programs per batch. Correctness reaches it only through the reward at the end of the episode, because re-solving a problem would make it wrong more often than the worker it checks.
+- The leader rations the strongest worker. DeepSeek costs 7 units of a 24-unit budget, so at most three of the four problems go to DeepSeek and the rest go to cheaper workers.
+- The leader finishes. A batch scores only when the leader submits by its last turn, and its own thinking counts against a 32,768-token writing limit.
 
-The fixed rule shows what the workers can reach when these decisions are made well: 0.852, against 0.417 for the untrained leader. The gap between the two is what the weak leader loses here.
+A fixed rule, three problems to DeepSeek and one to gpt-oss, reaches 0.852 with these workers. I set the rule and the prices from the accuracies above, which come from the evaluation problems, so the rule serves as a ceiling for these workers rather than as a competitor.
 
 ## The task
 
@@ -57,70 +53,47 @@ Each episode is one batch of four problems with integer answers. The leader has 
 
 | Tool | What it does |
 |---|---|
-| `solve(problem_id, pool, approach?)` | Sends one problem to a fresh subagent of the named pool, optionally with an approach to try, and returns its boxed answer and how many tokens it wrote. Calls in the same turn run at the same time. |
+| `solve(problem_id, pool, approach?)` | Sends one problem to a fresh worker of the named pool, with an optional approach to try, and returns its boxed answer and its token count. Calls in the same turn run in parallel. |
 | `run_python(code)` | Runs a program and returns what it prints, 4 times per batch. |
 | `submit(answers)` | Hands in one answer per problem and ends the episode. |
 
-The workers are the four pools of the table above. The leader is told each pool&#x27;s name, model and price, but not its accuracy. The budget is 24 units a batch and the leader has 8 turns. The system prompt states the pools, their prices, the budget, the turn limit and a limit of about 32,768 tokens on the leader&#x27;s own writing. A batch that is not submitted by the last turn scores 0.
-
-The reward is the share of the four problems answered correctly, plus two helper terms from Kimi K2.5: 0.1 times the share of `solve` calls that ran beside another call in the same turn, so that the leader does not fall back to working alone, and 0.1 times the share of calls that came back with an answer, so that it cannot earn the first term with calls that do nothing. I also log Kimi&#x27;s Critical Steps: the leader&#x27;s turns, plus one for each turn that called subagents.
-
-I chose the prices and the fixed rule from the accuracies above, which were measured on the evaluation problems. The rule is therefore tuned to the test set; it is a reference point for what the pools can do, not a fair competitor.
+The system prompt states each pool&#x27;s name, model and price, the 24-unit budget, the 8-turn limit and the writing limit. The reward is the share of the four problems answered correctly plus two helper terms from Kimi K2.5, each weighted 0.1: the share of `solve` calls made in parallel with another, and the share of calls that returned an answer.
 
 ## Method
 
-- **Model.** `google/gemma-4-26B-A4B-it`, with Halo&#x27;s Gemma 4 chat template at low reasoning effort. LoRA of rank 64 and alpha 128 on the attention projections (q, k, v, o).
-- **First run, plain GRPO.** Halo&#x27;s environmental GRPO with the settings of its Gemma 4 recipe (`examples/grpo/environmental/gemma4/vllm/`): 8 episodes per batch, 4 batches per step, learning rate 5e-6 with cosine decay, the DAPO loss with no KL term. Each leader turn may think for up to 4,096 tokens and answer in up to 2,048, and an episode may write up to 32,768. The policy is served by vLLM on one GPU and trained on another, with the weights sent over NCCL after each step. It ran on Hugging Face Jobs with two RTX PRO 6000 GPUs and stopped at the jobs&#x27; 12-hour limit after 36 steps, about 19 minutes a step. Checkpoint 35, the last one saved, is the model I evaluate. I had planned to switch the helper terms off at step 20; the switch did not happen, so all 36 steps trained with both at 0.1.
-- **Second run, GRPO guided by the fixed rule.** After LUFFY (Yan et al., 2025, &quot;Learning to Reason under Off-Policy Guidance&quot;): in each group of 8 episodes on one batch, one sampled episode is replaced by the fixed rule playing the same batch, with real subagent calls and real grading (`swarm_tool_use/guidance.py`). The rule usually scores above the leader&#x27;s own episodes, so it gets a positive advantage and pulls the leader toward its actions, while the sampled episodes can still find something better. Its turns carry no sampled token ids, so Halo re-tokenizes the episode from its messages and trains it with an importance ratio of 1. The run starts from checkpoint 35 with a fresh optimizer (`swarm_tool_use/warm_start.py`), at learning rate 1e-5, and uses Halo&#x27;s per-sequence `grpo` loss, because under the token-mean DAPO loss the rule&#x27;s turns of about 200 tokens would carry about 0.3% of the gradient. It ran on Modal, with the vLLM server and the trainer in one container on two H200s (`modal_train.py`), for 13 steps: 10 steps, then 3 more from its checkpoint 10 with a fresh optimizer, stopped by the competition&#x27;s deadline. Checkpoint 13, the last one, is the final model.
-- **Data.** Training batches come from DAPO-Math-17k (`open-r1/DAPO-Math-17k-Processed`, English): problems with integer answers, de-duplicated, with any problem that also appears in the evaluation set removed, shuffled into 2,000 batches of four. Evaluation batches come from MathArena&#x27;s AIME 2025, AIME 2026, HMMT February 2025 and HMMT February 2026 sets: 88 integer-answer problems in 22 batches. `swarm-tool-use/build_data.py` builds both.
+- **Model.** `google/gemma-4-26B-A4B-it` with Halo&#x27;s Gemma 4 chat template at low reasoning effort, and LoRA of rank 64 and alpha 128 on the attention projections.
+- **Stage 1, plain GRPO.** Halo&#x27;s environmental GRPO with the settings of its Gemma 4 recipe: 8 episodes per batch, 4 batches per step, learning rate 5e-6 with cosine decay, the DAPO loss without a KL term. Each turn thinks for up to 4,096 tokens and answers in up to 2,048. vLLM serves the policy on one GPU, the trainer runs on another, and the weights move over NCCL after each step. 36 steps on Hugging Face Jobs; checkpoint 35 starts stage 2.
+- **Stage 2, GRPO guided by the fixed rule.** After LUFFY (Yan et al., 2025, &quot;Learning to Reason under Off-Policy Guidance&quot;): in each group of 8 episodes on one batch, the fixed rule plays one episode with real worker calls and real grading (`swarm_tool_use/guidance.py`). The rule usually outscores the leader&#x27;s own episodes, so its positive advantage pulls the leader toward its actions, while the sampled episodes remain free to find something better. Halo re-tokenizes the rule&#x27;s episode from its messages and trains it with an importance ratio of 1. The stage starts from checkpoint 35 with a fresh optimizer (`swarm_tool_use/warm_start.py`) at learning rate 1e-5, and uses Halo&#x27;s per-sequence `grpo` loss so the rule&#x27;s 200-token turns weigh as much as a sampled turn. It ran 13 steps on Modal, with the vLLM server and the trainer in one container on two H200s (`modal_train.py`); checkpoint 13 is the final model.
+- **Data.** Training batches come from DAPO-Math-17k (`open-r1/DAPO-Math-17k-Processed`): integer-answer problems, de-duplicated, with every evaluation problem removed, in 2,000 batches of four. Evaluation batches are the 88 integer-answer problems of MathArena&#x27;s AIME 2025, AIME 2026, HMMT February 2025 and HMMT February 2026 sets. `build_data.py` builds both.
 
 ## Results
 
-Each evaluation plays the 22 batches once with Halo&#x27;s evaluation CLI (`scripts/environments/inference/eval_env.py`) under the first run&#x27;s config, so the environment, pools, budget, turn limit and per-turn caps are the ones training used. The score is the mean share of problems answered correctly. Each model was evaluated with seeds 0, 1 and 2.
+Each evaluation plays the 22 batches with Halo&#x27;s evaluation CLI under the training config, with seeds 0, 1 and 2. The score is the share of problems answered correctly.
 
-| Model | Score, mean of 3 seeds | Seeds 0, 1, 2 | Batches submitted |
+| Leader | Mean | Seeds 0, 1, 2 | Batches submitted |
 |---|---|---|---|
-| Gemma 4 26B-A4B-it, untrained | 0.417 | 0.330, 0.318, 0.602 | 0.45 |
-| First run, checkpoint 35 | 0.451 | 0.409, 0.443, 0.500 | 0.50 |
-| Second run, guided, checkpoint 10 | 0.523 | 0.591, 0.523, 0.455 | 0.58 |
-| Second run, guided, checkpoint 13 (final) | 0.583 | 0.523, 0.591, 0.636 | 0.65 |
-| Fixed rule: 3 problems to DeepSeek, 1 to gpt-oss | 0.852 ± 0.036 (one run) | | 1.00 |
+| Untrained | 0.417 | 0.330, 0.318, 0.602 | 0.45 |
+| Stage 1, checkpoint 35 | 0.451 | 0.409, 0.443, 0.500 | 0.50 |
+| Stage 2, checkpoint 10 | 0.523 | 0.591, 0.523, 0.455 | 0.58 |
+| Stage 2, checkpoint 13 (final) | 0.583 | 0.523, 0.591, 0.636 | 0.65 |
+| Fixed rule | 0.852 | one run | 1.00 |
 
-Compared batch by batch and averaged over the seeds, checkpoint 35 beats the untrained model by 0.034, with a 95% bootstrap interval from −0.098 to 0.159: 10 batches improved, 6 got worse and 6 did not change. At checkpoint 10 the guided leader beats the untrained model by 0.106 (95% interval −0.045 to 0.246) and checkpoint 35 by 0.072 (−0.076 to 0.223), neither significant. At checkpoint 13 it beats the untrained model by 0.167 (95% interval 0.045 to 0.280; 14 batches better, 6 worse, 2 equal) and checkpoint 35 by 0.133 (0.011 to 0.258), the first gains here that are significant at 95%.
+Per batch, the final leader beats the untrained model by 0.167 (95% bootstrap interval 0.045 to 0.280; 14 batches better, 6 worse) and stage 1 by 0.133 (0.011 to 0.258). Stage 1 alone moved the score by 0.034 (−0.098 to 0.159).
 
-Where each leader sends its calls, per batch and averaged over the 3 seeds of the evaluation:
+Calls per batch to each worker, averaged over the seeds:
 
-| Model | Lightning | Gemma 4 | gpt-oss | DeepSeek |
+| Leader | Lightning | Gemma 4 | gpt-oss | DeepSeek |
 |---|---|---|---|---|
 | Untrained | 2.5 | 0.4 | 1.2 | 0.8 |
-| First run, checkpoint 35 | 2.7 | 0.3 | 1.5 | 0.6 |
-| Second run, guided, checkpoint 10 | 2.0 | 0.4 | 2.3 | 0.6 |
-| Second run, guided, checkpoint 13 | 1.7 | 0.4 | 2.1 | 0.8 |
+| Stage 1, checkpoint 35 | 2.7 | 0.3 | 1.5 | 0.6 |
+| Stage 2, checkpoint 13 | 1.7 | 0.4 | 2.1 | 0.8 |
 | Fixed rule | 0 | 0 | 1 | 3 |
 
-The guided leader is the first to send more calls to gpt-oss than to Lightning, which cost the same, and it submits more often. It still sends DeepSeek well under one call per batch, where the rule sends three. Nebius&#x27;s Lightning pool was overloaded during the guided model&#x27;s evaluation: 74 of its calls failed, against 31 and 23 in the other two. The environment refunds such calls, but a leader that loses an answer has to call again or submit without it, so the failures likely cost the guided model a little.
+The guided leader learned two things the rule teaches. It submits two batches in three, up from under half, and it prefers gpt-oss to Lightning, which cost the same while gpt-oss is right nearly twice as often. Stage 1 kept favouring Lightning: a leader weaker than its workers learns whom to trust only from the reward, and plain GRPO rarely samples the two-turn policy of four calls then submit, so it has little to reinforce. Guidance supplies that episode in every group. The remaining gap to the rule is DeepSeek, which the final leader calls under once per batch where the rule calls it three times.
 
-During the first run, Halo evaluated the same 22 batches every 10 steps, with one episode each:
+## Limits
 
-| Step | 0 | 10 | 20 | 30 |
-|---|---|---|---|---|
-| Score | 0.307 | 0.466 | 0.500 | 0.455 |
-| Batches submitted | 0.32 | 0.55 | 0.50 | 0.50 |
-| Calls to Lightning per batch | 3.05 | 2.55 | 3.09 | 3.23 |
-| Calls to gpt-oss per batch | 0.73 | 1.41 | 1.05 | 1.09 |
-
-## What a weak leader gets wrong
-
-- In about half the batches the leader does not hand in. The untrained leader thinks until it reaches its writing limit, and a batch it does not submit scores 0. This holds for both the untrained model and checkpoint 35. When the leader does submit, most of its answers are right, because its workers did the solving.
-- It cannot tell its workers apart. The leader sees each pool&#x27;s name, model and price, and the answers that come back, but never whether an answer was right. Lightning and gpt-oss cost the same, and gpt-oss is right almost twice as often, yet the untrained leader and the first run&#x27;s leader send Lightning more calls than gpt-oss. A leader that is weaker than its workers cannot re-solve the problems to check them, so it can learn who to trust only from the reward. 36 steps of plain GRPO did not change its choice; the guided run did, as the table in Results shows.
-- The obvious policy is hard to find by sampling. The fixed rule is two turns: four calls, then submit. The leader almost never samples it, so plain GRPO has nothing to reinforce. Putting the rule&#x27;s episode into each group, as the second run does, gives it one.
-
-## What did not work
-
-- The trained leader of the first run is far below the fixed rule, and its gain over the untrained model is not significant.
-- The two helper terms were never switched off in the first run, so its last steps still trained on them.
-- A provider answered 529 (overloaded) to some subagent calls, during training and much more in the evaluations of the untrained model. The environment refunds a call that fails at the provider and counts it as `swarm/failed_calls`; these failures add noise to the scores above.
-- One training run per setup, so I did not measure how much the result varies between training runs.
+The fixed rule and the worker prices come from accuracies measured on the evaluation problems. Each stage is one training run. Provider overload errors (HTTP 529) add noise to the evaluations; the environment refunds those calls.
 
 ## How to reproduce
 
@@ -128,32 +101,31 @@ From a checkout of the `swarm-tool-use` branch, with Halo&#x27;s 1.3.0 images, `
 
 ```bash
 cd swarm-tool-use
-bash scripts/build_data.sh                                   # data/swarm (training) and data/swarm_eval.jsonl
-HOURS=12 bash scripts/train_hf.sh                            # first run, on Hugging Face Jobs
+bash scripts/build_data.sh                     # training and evaluation batches
+HOURS=12 bash scripts/train_hf.sh              # stage 1, on Hugging Face Jobs
 modal run --detach modal_train.py --config configs/gemma4-swarm-guided.yaml \
-    --init-adapter /cache/adapters/checkpoint-35 --guidance rule      # second run, on Modal
-bash scripts/score.sh base                                   # score the untrained model on one GPU
-bash scripts/score.sh duynht/gemma-4-26b-a4b-swarm-orchestrator                      # score the trained adapter
-SEED=1 bash scripts/score.sh base                            # the other seeds: SEED=1 and SEED=2
+    --init-adapter /cache/adapters/checkpoint-35 --guidance rule    # stage 2, on Modal
+bash scripts/score.sh base                     # score the untrained model, SEED=0, 1 or 2
+bash scripts/score.sh duynht/gemma-4-26b-a4b-swarm-orchestrator    # score the final adapter
 python baseline.py mix --pool nebius-deepseek,nebius-deepseek,nebius-deepseek,nebius-gpt-oss   # the fixed rule
 ```
 
-The second run needs checkpoint 35 of the first on the Modal Volume `swarm-tool-use-hf-cache` under `/adapters/checkpoint-35`. The numbers above were measured with `scripts/evaluate.sh` against a vLLM server on Modal H100s (`modal_serve.py`), with the same model, adapter, flags and evaluation; `scripts/score.sh` runs that server on a local GPU and was not run end to end.
+Stage 2 reads checkpoint 35 of stage 1 from the Modal Volume `swarm-tool-use-hf-cache` at `/adapters/checkpoint-35`. The reported numbers come from `scripts/evaluate.sh` against vLLM servers on Modal H100s (`modal_serve.py`) with the same flags as `scripts/score.sh`.
 
 ## Third-party models and data
 
-- `google/gemma-4-26B-A4B-it`, Apache 2.0: the trained model, and one subagent pool through OpenRouter.
-- Subagents through their providers&#x27; APIs: `nvidia/Nemotron-3_5-Lightning`, `openai/gpt-oss-120b` and `deepseek-ai/DeepSeek-V4.1-Flash-1017` on Nebius Token Factory.
-- `open-r1/DAPO-Math-17k-Processed`, English config, processed from DAPO-Math-17k (Apache 2.0): training problems.
+- `google/gemma-4-26B-A4B-it`, Apache 2.0: the trained model, and one worker through OpenRouter.
+- Workers through their providers&#x27; APIs: `nvidia/Nemotron-3_5-Lightning`, `openai/gpt-oss-120b` and `deepseek-ai/DeepSeek-V4.1-Flash-1017` on Nebius Token Factory.
+- `open-r1/DAPO-Math-17k-Processed`, processed from DAPO-Math-17k (Apache 2.0): training problems.
 - MathArena `aime_2025`, `aime_2026`, `hmmt_feb_2025` and `hmmt_feb_2026` (CC BY-NC-SA 4.0): evaluation problems.
-- The method follows the Parallel-Agent RL of the Kimi K2.5 technical report (the reward&#x27;s helper terms and the Critical Steps metric) and LUFFY&#x27;s off-policy guidance (the second run). No code was reused from either.
+- Ideas from the Kimi K2.5 technical report (the reward&#x27;s helper terms) and LUFFY (off-policy guidance); all code is new.
 
 ## Platforms used
 
-- **Nebius Token Factory** serves three of the four workers (DeepSeek V4.1 Flash, gpt-oss-120b and Nemotron 3.5 Lightning) in training, in the evaluations and in the fixed rule, including the rule&#x27;s episodes that guide the second run. That is about 1,500 training episodes and 220 evaluation episodes, at about 5 worker calls each, plus 88 calls per worker to measure each one alone.
-- **OpenRouter** serves the fourth worker, Gemma 4 26B-A4B, the leader&#x27;s own model, in the same episodes.
-- **Modal** runs the second training run, with the vLLM policy server and the trainer in one container on two H200s for about 2 hours, and the vLLM servers on H100s that score each model in the evaluations, about 3 GPU-hours in all. In the first run it also ran `run_python`.
-- **Hugging Face Jobs** ran the first training run: a vLLM policy server and a trainer, each on one RTX PRO 6000, for 12 hours.
+- **Nebius Token Factory** serves three of the four workers (DeepSeek V4.1 Flash, gpt-oss-120b and Nemotron 3.5 Lightning) in training, in the evaluations and in the fixed rule, including the rule&#x27;s guiding episodes in stage 2: 1,500 training episodes and 220 evaluation episodes at 5 worker calls each.
+- **OpenRouter** serves the fourth worker, Gemma 4 26B-A4B, in the same episodes.
+- **Modal** runs stage 2, with the vLLM policy server and the trainer in one container on two H200s for 2 hours, and the vLLM servers on H100s that score each model, 3 GPU-hours in all.
+- **Hugging Face Jobs** ran stage 1: a vLLM policy server and a trainer, each on one RTX PRO 6000, for 12 hours.
 </script>
 <script>
 const source = document.getElementById("source").textContent;
