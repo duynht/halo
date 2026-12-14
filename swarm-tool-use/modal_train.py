@@ -108,7 +108,7 @@ def commit_every(seconds: int, stop: threading.Event) -> None:
     secrets=[modal.Secret.from_dict(POOL_KEYS)],
     timeout=4 * 3600,
 )
-def train(config_path: str, run: str, init_adapter: str, guidance: str, max_steps: int) -> None:
+def train(config_path: str, run: str, init_adapter: str, guidance: str, max_steps: int, save_steps: int) -> None:
     import yaml  # noqa: PLC0415  (installed in the image, not needed to launch)
 
     config = yaml.safe_load((Path("/workspace/swarm-tool-use") / config_path).read_text())
@@ -148,6 +148,8 @@ def train(config_path: str, run: str, init_adapter: str, guidance: str, max_step
         ]  # fmt: skip
         if max_steps:
             command.append(f"--max_steps={max_steps}")
+        if save_steps:
+            command.append(f"--save_steps={save_steps}")
         subprocess.run(command, cwd="/workspace/swarm-tool-use", env=trainer_env, check=True)
     finally:
         stop.set()
@@ -157,7 +159,7 @@ def train(config_path: str, run: str, init_adapter: str, guidance: str, max_step
 
 
 @app.local_entrypoint()
-def main(config: str, init_adapter: str = "", guidance: str = "", max_steps: int = 0) -> None:
+def main(config: str, init_adapter: str = "", guidance: str = "", max_steps: int = 0, save_steps: int = 0) -> None:
     run = f"{Path(config).stem}-{time.strftime('%m%d-%H%M%S')}"
     print(f"run {run}: its folder is /runs/{run} on the Volume swarm-tool-use-hf-cache")  # noqa: T201
-    train.remote(config, run, init_adapter, guidance, max_steps)
+    train.remote(config, run, init_adapter, guidance, max_steps, save_steps)
